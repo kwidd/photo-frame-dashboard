@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home companion</title>
+</head>
+<body>
+  <div id="app"></div>
+  <!-- TEMPORARY: Task 1 CORS probe with a deliberately invalid token. Task 8 replaces this with /src/main.js. -->
+  <script type="module">
+    import { createClient } from '/src/todoist/client.js';
+    const out = document.getElementById('app');
+    try {
+      await createClient({ token: 'invalid-cors-probe' }).listTasks({ projectId: '0' });
+      out.textContent = 'unexpected success';
+    } catch (e) {
+      out.textContent = `${e.name}|${e.status ?? ''}|${e.message}`;
+    }
+    document.body.dataset.done = '1';
+  </script>
+</body>
+</html>
