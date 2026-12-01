@@ -71,9 +71,16 @@ test('normaliseItemName strips a trailing quantity and lower-cases', () => {
   expect(normaliseItemName(null)).toBe('');
 });
 
-test('declared ids not in the meal list still produce a need', () => {
+test('declared ids with no meal are dropped, keeping the existing one', () => {
+  const p = provenanceFor({ content: 'X', description: 'for: m3, zz | perishable: true' }, MEALS);
+  expect(p.source).toBe('declared');
+  expect(p.perishable).toBe(true);
+  expect(p.needs).toEqual([{ mealId: 'm3', title: 'Bean skillet', date: MEALS[2].date }]);
+});
+
+test('a declared id naming only a missing meal gives no needs but keeps the declaration', () => {
   const p = provenanceFor({ content: 'X', description: 'for: zz | perishable: true' }, MEALS);
-  expect(p.needs).toEqual([{ mealId: 'zz', title: null, date: null }]);
+  expect(p).toEqual({ source: 'declared', perishable: true, needs: [] });
 });
 
 test('nothing throws on hostile input', () => {

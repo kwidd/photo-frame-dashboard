@@ -56,10 +56,11 @@ export function provenanceFor(task, meals) {
     const declared = readProvenance(task && task.description);
     if (declared) {
       const list = Array.isArray(meals) ? meals : [];
-      const needs = declared.ids.map((id) => {
-        const meal = list.find((m) => m && m.id === id);
-        return meal ? need(meal) : { mealId: id, title: null, date: null };
-      });
+      // Ids with no meal in the list are dropped: a need without a date cannot be scheduled.
+      const needs = declared.ids
+        .map((id) => list.find((m) => m && m.id === id))
+        .filter(Boolean)
+        .map(need);
       return { source: 'declared', perishable: declared.perishable, needs };
     }
     return inferProvenance(task && task.content, meals);
