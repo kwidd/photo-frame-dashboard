@@ -87,7 +87,7 @@ STEPS
 
 3. Layer and drizzle.
 
-SMALL: A smaller serving, sauce left off.`,
+SMALL: A smaller serving, with the honey on the side.`,
 
   urlFirst: `https://example.com/recipes/orchard-flatbread
 Serves 2 · Cook 20 min · Total 20 min
