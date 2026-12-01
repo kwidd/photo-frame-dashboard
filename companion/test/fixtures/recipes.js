@@ -66,7 +66,7 @@ STEPS
 2. Second plate: add extra greens.
 
 SECOND: Double the greens.
-SMALL: Keep it plain.`,
+SMALL: A smaller serving, sauce left off.`,
 
   // Web-sourced style: blank lines between ingredients and between steps.
   spaced: `Orchard Pear Toast
