@@ -68,6 +68,27 @@ STEPS
 SECOND: Double the greens.
 SMALL: Keep it plain.`,
 
+  // Web-sourced style: blank lines between ingredients and between steps.
+  spaced: `Orchard Pear Toast
+Coastal · 400 kcal · 12 g protein · 10 g fat · 60 g carbs
+Active 5 min · Total 10 min
+
+INGREDIENTS
+• Pears — 2
+
+• Sourdough — 4 slices
+
+• Honey — 1 tbsp
+
+STEPS
+1. Slice the pears.
+
+2. Toast the bread.
+
+3. Layer and drizzle.
+
+SMALL: A smaller serving, sauce left off.`,
+
   urlFirst: `https://example.com/recipes/orchard-flatbread
 Serves 2 · Cook 20 min · Total 20 min
 A quick flatbread with pears and soft cheese.

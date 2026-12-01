@@ -50,10 +50,11 @@ function parseStep(n, text, matcher) {
   return { n, text: kept.join(' ').trim(), eaterNotes };
 }
 
-function blockAfter(lines, start) {
-  const out = [];
-  for (let i = start + 1; i < lines.length && lines[i].trim() !== ''; i++) out.push(lines[i]);
-  return out;
+// Lines of a block that runs from just after its heading to the other heading (if it comes
+// later) or the end of input. Blank lines inside the block are tolerated.
+function blockUntil(lines, start, otherHeading) {
+  const end = otherHeading > start ? otherHeading : lines.length;
+  return lines.slice(start + 1, end).filter((l) => l.trim() !== '');
 }
 
 export function parseRecipe(description) {
@@ -85,23 +86,28 @@ export function parseRecipe(description) {
     }
 
     if (iIng === -1) r.problems.push('no INGREDIENTS block');
-    else r.ingredients = blockAfter(lines, iIng).filter((l) => l.trim()).map(parseIngredient);
+    else r.ingredients = blockUntil(lines, iIng, iSteps).map(parseIngredient);
     if (iSteps === -1) r.problems.push('no STEPS block');
 
-    let stepsEnd = iSteps;
     if (iSteps !== -1) {
       let current = null;
+      let sawBlank = false;
+      let tailStart = lines.length;
       const items = [];
-      for (const line of blockAfter(lines, iSteps)) {
-        stepsEnd++;
+      // Numbered steps may be separated by blank lines. A non-numbered line after a blank line
+      // ends the block (the variant paragraphs follow); without a blank it continues the step.
+      for (let i = iSteps + 1; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.trim() === '') { sawBlank = true; continue; }
         const m = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
-        if (m) { current = { n: items.length + 1, text: m[2].trim() }; items.push(current); }
-        else if (current) current.text += ` ${line.trim()}`;
+        if (m) { current = { n: items.length + 1, text: m[2].trim() }; items.push(current); sawBlank = false; }
+        else if (current && !sawBlank) current.text += ` ${line.trim()}`;
+        else { tailStart = i; break; }
       }
       if (!items.length) r.problems.push('STEPS block has no numbered steps');
 
       // Variants: eater paragraphs after the last step.
-      for (const line of lines.slice(stepsEnd + 1)) {
+      for (const line of lines.slice(tailStart)) {
         const m = line.trim().match(EATER);
         if (m) r.variants.push({ eater: m[1], text: m[2].trim() });
       }

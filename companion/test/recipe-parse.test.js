@@ -59,6 +59,14 @@ describe('parseRecipe', () => {
     expect(r.problems).toEqual(expect.arrayContaining(['no title line', 'no nutrition line']));
   });
 
+  test('blank lines inside INGREDIENTS and STEPS do not truncate the blocks', () => {
+    const r = parseRecipe(FIXTURES.spaced);
+    expect(r.ok).toBe(true);
+    expect(r.ingredients.map((i) => i.name)).toEqual(['Pears', 'Sourdough', 'Honey']);
+    expect(r.steps.map((s) => s.n)).toEqual([1, 2, 3]);
+    expect(r.variants.map((v) => v.eater)).toEqual(['SMALL']);
+  });
+
   test('lifts mixed-case step notes that match a keyword the recipe declares', () => {
     const r = parseRecipe(FIXTURES.mixedCase);
     expect(r.steps[0].eaterNotes).toEqual([{ eater: 'SMALL', text: 'spoon out a smaller serving before the sauce.' }]);
