@@ -49,6 +49,7 @@ describe('shell routing', () => {
     expect(s.last()).toBe('setup');
     expect(s.root.textContent).toMatch(/sign in again/i);
     expect(s.root.textContent).not.toMatch(/no meals planned/i);
+    expect(s.cache.store[TOKEN_KEY]).toBe('tok'); // kept, not wiped
   });
 
   test('meal and shop routes show an obvious placeholder', async () => {

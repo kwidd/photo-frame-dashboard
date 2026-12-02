@@ -9,9 +9,9 @@ const makeRecipe = (title, extra = '') =>
   `${title}\nCoastal · 500 kcal · 30 g protein · 10 g fat · 50 g carbs\nActive 10 min · Total 20 min\n${extra}\n\nINGREDIENTS\n• Rice — 1 cup\n\nSTEPS\n1. Cook.`;
 
 const TASKS = [
-  { id: 'a', content: 'Lemon roast chicken', description: makeRecipe('Lemon roast chicken', 'Makes: Chicken pie'), due: { date: '2026-12-01', timezone: null } },
-  { id: 'b', content: 'Pumpkin soup', description: makeRecipe('Pumpkin soup'), due: { date: '2026-12-02', timezone: null } },
-  { id: 'c', content: 'Chicken pie', description: makeRecipe('Chicken pie', 'Uses leftovers from: Pumpkin soup'), due: { date: '2026-12-03', timezone: null } },
+  { id: 'a', section_id: 'sd', content: 'Lemon roast chicken', description: makeRecipe('Lemon roast chicken', 'Makes: Chicken pie'), due: { date: '2026-12-01', timezone: null } },
+  { id: 'b', section_id: 'sd', content: 'Pumpkin soup', description: makeRecipe('Pumpkin soup'), due: { date: '2026-12-02', timezone: null } },
+  { id: 'c', section_id: 'sd', content: 'Chicken pie', description: makeRecipe('Chicken pie', 'Uses leftovers from: Pumpkin soup'), due: { date: '2026-12-03', timezone: null } },
   { id: 'lib', content: 'Library dish', description: makeRecipe('Library dish'), due: null },
   { id: 'far', content: 'Next week dish', description: '', due: { date: '2026-12-09', timezone: null } },
 ];
@@ -24,7 +24,7 @@ function fakeClient(tasks, { fail = null } = {}) {
     calls,
     listProjects: async () => { calls.push('projects'); if (fail) throw fail; return PROJECTS; },
     listTasks: async ({ projectId }) => { calls.push(`tasks:${projectId}`); if (fail) throw fail; return projectId === 'p1' ? tasks : []; },
-    listSections: async () => [],
+    listSections: async () => [{ id: 'sd', name: 'Dinner' }, { id: 'sb', name: 'Breakfast' }],
   };
 }
 
@@ -120,6 +120,35 @@ describe('loadWeek', () => {
   });
 });
 
+describe('meal sections', () => {
+  test('meals carry their section name and non-dinner meals stay on the week', async () => {
+    const tasks = [...TASKS.slice(0, 1), { id: 'br', section_id: 'sb', content: 'Toast', description: '', due: { date: '2026-12-01' } }];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-01') });
+    expect(w.days[1].meals.map((m) => m.sectionName)).toEqual(['Dinner', 'Breakfast']);
+  });
+
+  test('a mixed-section week renders one row per day from Dinner only', async () => {
+    const tasks = [];
+    for (let d = 1; d <= 7; d++) {
+      const date = `2026-12-0${d}`;
+      tasks.push({ id: `d${d}`, section_id: 'sd', content: `Dinner ${d}`, description: '', due: { date } });
+      tasks.push({ id: `b${d}`, section_id: 'sb', content: `Breakfast ${d}`, description: '', due: { date } });
+    }
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-01') });
+    const el = document.createElement('div');
+    renderWeek(el, w);
+    expect(el.querySelectorAll('[data-meal]')).toHaveLength(6); // Mon 11-30 has none, Tue..Sun one each
+    expect(el.textContent).not.toMatch(/Breakfast \d/);
+  });
+
+  test('the cache keeps section names', async () => {
+    const cache = memCache();
+    await loadWeek({ client: fakeClient(TASKS), cache, today: D('2026-12-01') });
+    const w = await loadWeek({ client: fakeClient(TASKS, { fail: new Error('x') }), cache, today: D('2026-12-01') });
+    expect(w.days[1].meals[0].sectionName).toBe('Dinner');
+  });
+});
+
 describe('due.date shapes', () => {
   const original = process.env.TZ;
   beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
@@ -194,8 +223,8 @@ describe('renderWeek', () => {
 
   test('draws a chain note between dependent nights', () => {
     const days = emptyDays();
-    const a = { id: 'a', title: 'Roast', content: 'Roast', date: days[1].date, recipe: null };
-    const c = { id: 'c', title: 'Pie', content: 'Pie', date: days[3].date, recipe: null };
+    const a = { id: 'a', sectionName: 'Dinner', title: 'Roast', content: 'Roast', date: days[1].date, recipe: null };
+    const c = { id: 'c', sectionName: 'Dinner', title: 'Pie', content: 'Pie', date: days[3].date, recipe: null };
     days[1].meals.push(a); days[3].meals.push(c);
     const el = document.createElement('div');
     renderWeek(el, { days, edges: [{ fromId: 'a', toId: 'c', kind: 'cooks-double', note: 'x' }], stale: false, problems: [] });
@@ -205,7 +234,7 @@ describe('renderWeek', () => {
 
   test('escapes task names and shows a stale banner', () => {
     const days = emptyDays();
-    days[0].meals.push({ id: 'z', title: '<img src=x>', content: '<img src=x>', date: days[0].date, recipe: null });
+    days[0].meals.push({ id: 'z', sectionName: 'Dinner', title: '<img src=x>', content: '<img src=x>', date: days[0].date, recipe: null });
     const el = document.createElement('div');
     renderWeek(el, { days, edges: [], stale: true, problems: [] });
     expect(el.querySelector('img')).toBeNull();

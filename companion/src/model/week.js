@@ -7,6 +7,8 @@ import { findProjects, MEALS_PROJECT, GROCERY_PROJECT } from './projects.js';
 
 export { MEALS_PROJECT, GROCERY_PROJECT };
 export const WEEK_CACHE_KEY = 'week';
+// The week view shows one meal per day: the Dinner section. Other sections stay loaded on the week.
+export const DINNER_SECTION = 'Dinner';
 
 // Todoist due.date is "YYYY-MM-DD" or a floating "YYYY-MM-DDTHH:MM:SS" with no zone. Both are
 // local calendar days, so take the first 10 characters and build the Date from parts.
@@ -30,7 +32,7 @@ function weekDays(today) {
 }
 
 // Only these fields are cached; the recipe is re-parsed on read.
-const slim = (t) => ({ id: t.id, content: t.content, description: t.description, date: t.due.date });
+const slim = (t) => ({ id: t.id, content: t.content, description: t.description, date: t.due.date, sectionName: t.sectionName ?? null });
 
 function build(rawTasks, today, problems) {
   const days = weekDays(today);
@@ -41,7 +43,7 @@ function build(rawTasks, today, problems) {
     if (!day) continue;
     const recipe = parseRecipe(typeof t.description === 'string' ? t.description : '');
     for (const p of recipe.problems) problems.push(`${t.content}: ${p}`);
-    day.meals.push({ id: t.id, title: t.content, content: t.content, date, recipe });
+    day.meals.push({ id: t.id, title: t.content, content: t.content, date, recipe, sectionName: typeof t.sectionName === 'string' ? t.sectionName : null });
   }
   return { days, edges: chainEdges(days.flatMap((d) => d.meals)) };
 }
@@ -59,8 +61,14 @@ export async function loadWeek({ client, cache, today = new Date(), onCached } =
       problems.push(`No Todoist project named "${MEALS_PROJECT}" was found.`);
       return { ...build([], today, problems), stale: false, problems };
     }
-    const tasks = (await client.listTasks({ projectId: meals.id }))
-      .filter((t) => t && t.due && localDate(t.due.date));
+    const [all, sections] = await Promise.all([
+      client.listTasks({ projectId: meals.id }),
+      client.listSections({ projectId: meals.id }),
+    ]);
+    const names = new Map((sections || []).map((s) => [s.id, s.name]));
+    const tasks = all
+      .filter((t) => t && t.due && localDate(t.due.date))
+      .map((t) => ({ ...t, sectionName: names.get(t.section_id) ?? null }));
     const raw = tasks.map(slim);
     cache.write(WEEK_CACHE_KEY, raw);
     return { ...build(raw, today, problems), stale: false, problems };

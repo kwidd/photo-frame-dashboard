@@ -53,7 +53,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
         paint(await loadWeek({ client, cache, today: today || new Date(), onCached: paint }));
       } catch (err) {
         if (!(err instanceof TodoistAuthError) || mine !== seq) throw err;
-        cache.write(TOKEN_KEY, null);
+        // The token is deliberately kept: a transient 401 must not destroy a token that is hard to retype.
         onRoute('setup');
         showSetup('Todoist rejected the saved token. Please sign in again.');
       }
