@@ -107,8 +107,9 @@ export function renderStep(container, { meal, index, onIndex, onExit } = {}) {
   const at = Number.isFinite(index) ? Math.min(Math.max(Math.trunc(index), 0), last) : 0;
   const step = recipe.steps[at];
   const needs = needsOf(recipe, step.text).map((i) => `<li class="cook-need" data-need><span>${esc(i.name)}</span>${i.qty ? `<span class="cook-qty">${esc(i.qty)}</span>` : ''}</li>`).join('');
-  const notes = step.eaterNotes.length ? step.eaterNotes : recipe.variants;
-  const eater = notes.map((e) => `<p class="cook-eater" data-eater><strong>${esc(e.eater)}</strong> ${esc(e.text)}</p>`).join('');
+  // Only the step's own notes. Recipe-level variants would repeat on every screen and become wallpaper,
+  // burying the time-critical step-specific ones; they remain in the reading view.
+  const eater = step.eaterNotes.map((e) => `<p class="cook-eater" data-eater><strong>${esc(e.eater)}</strong> ${esc(e.text)}</p>`).join('');
   const isLast = at === last;
 
   container.innerHTML = `<article class="cook" aria-label="Cooking ${esc(mealTitle(meal))}">

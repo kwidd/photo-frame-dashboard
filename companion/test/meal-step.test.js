@@ -79,11 +79,16 @@ describe('step mode', () => {
     expect(el.querySelector('[data-eater]').textContent).toContain('SMALL');
   });
 
-  test('falls back to the recipe-level variant when the step carries none', () => {
-    const el = draw(0);
-    const notes = [...el.querySelectorAll('[data-eater]')].map((n) => n.textContent).join(' ');
-    expect(notes).toContain('SECOND');
-    expect(notes).toMatch(/half the couscous/i);
+  test('a step with no notes shows no note block, even when the recipe has variants', () => {
+    const el = draw(0); // FIXTURES.full has SECOND and SMALL variants but step 1 carries no note
+    expect(el.querySelector('[data-eater]')).toBeNull();
+    expect(el.textContent).not.toMatch(/half the couscous/i);
+  });
+
+  test('a step with notes shows only its own, not the recipe-level variants', () => {
+    const el = draw(2);
+    expect(el.querySelectorAll('[data-eater]')).toHaveLength(1);
+    expect(el.textContent).not.toMatch(/half the couscous/i);
   });
 
   test('a step with no eater note and no variant shows neither', () => {
