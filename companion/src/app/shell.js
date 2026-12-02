@@ -31,6 +31,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   // Step position per meal id, for this mount only: view state, never cached or queued. A repaint (cached
   // then fresh) keeps the cook where they were.
   const cooking = new Map();
+  const shopState = {}; // refused-write notice, kept across shop redraws for this mount
   let shopStore = 'all'; // the store filter, view state for this mount only
   let rejectedToken = null; // the token Todoist refused; do not refetch with it until it changes
 
@@ -104,10 +105,11 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     let tasks;
     let stale = false;
     let meals = [];
+    let mealsMissing = false;
     try {
       // loadWeek falls back to its own cache when offline, so meals (for the day-and-meal labels) survive either way.
       const [week, fresh] = await Promise.all([
-        loadWeek({ client, cache, today: when }).then((w) => { meals = w.days.flatMap((d) => d.meals); return w; }),
+        loadWeek({ client, cache, today: when }).then((w) => { meals = w.days.flatMap((d) => d.meals); mealsMissing = !!w.unavailable; return w; }),
         loadGroceryTasks({ client }),
       ]);
       tasks = fresh.map(slimTask);
@@ -133,7 +135,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     // Ticks never touch the network: the queue is local, and the only thing waiting on it is the redraw.
     const paint = () => renderShop(view, {
       list: groupList({ tasks, meals, today: when, store: shopStore }),
-      queue, now: Date.now(), store: shopStore, stale,
+      queue, store: shopStore, stale, mealsMissing, state: shopState,
       onToggle: (id) => (queue.has(id) ? queue.remove(id) : queue.add({ taskId: id, op: 'complete' })),
       onStoreChange: (s) => { shopStore = s; paint(); },
     });

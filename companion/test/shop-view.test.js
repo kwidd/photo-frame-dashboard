@@ -176,6 +176,54 @@ describe('refused writes are visible', () => {
     expect(el.querySelector('[role="alert"] i')).toBeNull();
   });
 
+  test('the refusal notice survives a later successful tick and a filter change, until a tick succeeds', () => {
+    const ids = ['t3'];
+    const q = { list: () => ids.map((taskId) => ({ taskId, at: 1 })), has: (id) => ids.includes(id), ageMs: () => 0 };
+    let allow = false;
+    const state = {};
+    const opts = { queue: q, state, onToggle: (id) => { if (allow) ids.push(id); return allow; }, onStoreChange: () => draw(opts) };
+    draw(opts);
+    row('t3').click(); // refused untick: row still ticked
+    expect(el.querySelector('[role="alert"]').textContent).toMatch(/un-tick/i);
+    el.querySelector('[data-filter="costco"]').click(); // redraw
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    row('t4').click(); // another refused write replaces it
+    expect(el.querySelector('[role="alert"]').textContent).toMatch(/Laundry pods/);
+    allow = true;
+    row('t4').click();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  test('an onToggle that returns nothing is not treated as saved', () => {
+    draw({ onToggle: () => undefined });
+    row('t3').click();
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
+  test('a refused write while the unsynced warning is showing keeps both on screen', () => {
+    draw({ queue: fakeQueue(['t1']), onToggle: () => false });
+    row('t3').click();
+    expect(el.querySelector('[data-unsynced]')).not.toBeNull();
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(row('t3').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  test('the staleness age is measured at each draw, not at the first paint', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+      const ids = [];
+      const at = [];
+      const q = { list: () => ids.map((taskId, i) => ({ taskId, at: at[i] })), has: (id) => ids.includes(id), ageMs: (n) => (ids.length ? n - Math.min(...at) : null) };
+      draw({ queue: q, onToggle: (id) => { ids.push(id); at.push(Date.now()); return true; } });
+      vi.setSystemTime(new Date('2026-12-05T13:00:00Z'));
+      row('t3').click();
+      vi.setSystemTime(new Date('2026-12-05T15:00:00Z'));
+      row('t4').click();
+      expect(el.querySelector('[data-unsynced]').textContent).toMatch(/2 h ago/);
+    } finally { vi.useRealTimers(); }
+  });
+
   test('a successful tick redraws from the queue with no alert', () => {
     const ids = [];
     const q = { list: () => ids.map((taskId) => ({ taskId, at: 1 })), has: (id) => ids.includes(id), ageMs: () => 0 };
@@ -215,6 +263,44 @@ const boot = (c = client(), queue = memQueue()) => {
 };
 
 describe('shop route', () => {
+  test('ticking makes no client call at all', async () => {
+    const calls = [];
+    const spy = (name, f) => (...a) => { calls.push(name); return f(...a); };
+    const c = client();
+    const s = boot({ listProjects: spy('p', c.listProjects), listTasks: spy('t', c.listTasks), listSections: spy('s', c.listSections) });
+    await s.shell.go('shop');
+    const before = calls.length;
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    s.root.querySelector('[data-item="t3"]').click();
+    s.root.querySelector('[data-item="t3"]').click();
+    s.root.querySelector('[data-filter="costco"]').click();
+    vi.unstubAllGlobals();
+    expect(calls.length).toBe(before);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test('when the week cannot be loaded the list says day tags are unavailable', async () => {
+    const c = client({ listProjects: async () => [{ id: 'p2', name: 'Grocery List' }] });
+    const s = boot(c);
+    await s.shell.go('shop');
+    expect(s.root.querySelector('[data-no-tags]').textContent).toMatch(/meals could not be loaded.*day tags/i);
+  });
+
+  test('with the week loaded there is no missing-tags notice', async () => {
+    const s = boot();
+    await s.shell.go('shop');
+    expect(s.root.querySelector('[data-no-tags]')).toBeNull();
+  });
+
+  test('a refusal notice survives a store-filter change in the shell', async () => {
+    const s = boot(client(), memQueue(true));
+    await s.shell.go('shop');
+    s.root.querySelector('[data-item="t3"]').click();
+    s.root.querySelector('[data-filter="costco"]').click();
+    expect(s.root.querySelector('[role="alert"]')).not.toBeNull();
+  });
+
   test('renders the grocery list and marks Shop as the current tab', async () => {
     const s = boot();
     await s.shell.go('shop');

@@ -22,12 +22,17 @@ function pendingCount(queue) {
 }
 
 // onToggle(id) must record the tick and return true if it was persisted, false if storage refused.
-export function renderShop(container, { list, queue, now = Date.now(), store = 'all', stale = false, onToggle, onStoreChange } = {}) {
-  draw(container, { list, queue, now, store, stale, onToggle, onStoreChange }, '');
+// `state` is view state the caller keeps for the life of the screen: it holds the last refused write so the
+// notice survives redraws (a filter change, another tick) until a write succeeds. `mealsMissing` says the week
+// failed to load, so day tags are unavailable.
+export function renderShop(container, { list, queue, store = 'all', stale = false, mealsMissing = false, state = {}, onToggle, onStoreChange } = {}) {
+  draw(container, { list, queue, store, stale, mealsMissing, state, onToggle, onStoreChange });
 }
 
-function draw(container, opts, notice) {
-  const { list, queue, now, store, onToggle, onStoreChange } = opts;
+function draw(container, opts) {
+  const { list, queue, store, state, onToggle, onStoreChange } = opts;
+  const now = Date.now(); // read at every draw: the age of the oldest unsynced tick must not freeze at first paint
+  const notice = state.refusal || '';
   const buyNow = Array.isArray(list && list.buyNow) ? list.buyNow : [];
   const buyLater = Array.isArray(list && list.buyLater) ? list.buyLater : [];
   const ticked = (id) => { try { return queue.has(id) === true; } catch { return false; } };
@@ -52,6 +57,7 @@ function draw(container, opts, notice) {
 
   container.innerHTML = `<div class="shop"><div class="shop-filters" role="group" aria-label="Store">${filters}</div>${
     opts.stale ? '<p class="banner" role="status">Showing the saved list. Could not reach Todoist.</p>' : ''}${
+    opts.mealsMissing ? '<p class="banner" data-no-tags role="status">This week\u2019s meals could not be loaded, so day tags are unavailable. Fresh items are listed under buy now.</p>' : ''}${
     unsynced}${notice ? `<p class="banner" role="alert">${notice}</p>` : ''}${empty}${cats}${later}</div>`;
 
   container.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
@@ -63,13 +69,14 @@ function draw(container, opts, notice) {
     const name = esc(b.querySelector('.shop-name').textContent);
     // Only an explicit success counts as saved. A refused write is said out loud, never drawn as done.
     const ok = typeof onToggle === 'function' ? onToggle(id) : false;
-    let message = '';
-    if (ok === false || typeof onToggle !== 'function') {
-      message = wasTicked
+    if (ok !== true) {
+      state.refusal = wasTicked
         ? `Could not un-tick ${name}: this phone refused to save the change (private window or blocked site data). It still shows as ticked, so check whether you still need it.`
         : `Could not save the tick for ${name}: this phone refused to store it (private window or blocked site data). It is not ticked and will not be remembered.`;
+    } else {
+      state.refusal = '';
     }
-    draw(container, opts, message);
+    draw(container, opts);
     const again = [...container.querySelectorAll('[data-item]')].find((x) => x.dataset.item === id);
     if (again) again.focus();
   }));
