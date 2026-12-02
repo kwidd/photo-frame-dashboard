@@ -15,16 +15,13 @@ const MEAT_WORDS = ['shrimp', 'cod', 'salmon', 'fillet', 'fillets', 'beef', 'chi
 export const STORES = ['costco', 'market'];
 export const DEFAULT_STORE = 'market';
 
+const storeId = (name) => (typeof name === 'string' ? name.trim().replace(/^@/, '').toLowerCase() : '');
+
 // The store is named by the Todoist section or any label, ignoring case and a leading "@".
 // Anything that names no known store is the default store.
 export function storeFor(task) {
   const names = [task && task.sectionName, ...(task && Array.isArray(task.labels) ? task.labels : [])];
-  for (const n of names) {
-    if (typeof n !== 'string') continue;
-    const id = n.trim().replace(/^@/, '').toLowerCase();
-    if (STORES.includes(id)) return id;
-  }
-  return DEFAULT_STORE;
+  return names.map(storeId).find((id) => STORES.includes(id)) || DEFAULT_STORE;
 }
 const PRODUCE_WORDS = ['cauliflower', 'leek', 'leeks', 'lemon', 'lemons', 'lime', 'limes', 'onion', 'onions', 'garlic', 'carrot', 'carrots', 'beans', 'lettuce', 'cucumber', 'pepper', 'peppers', 'apple', 'apples', 'berries', 'herbs', 'potatoes', 'broccoli'];
 
@@ -68,7 +65,7 @@ function earliestNeed(provenance) {
 export function groupList({ tasks, meals, today, horizonDays = 2, store = 'all' } = {}) {
   const todayDay = dayNumber(today ?? new Date()) ?? dayNumber(new Date());
   const horizon = Number.isFinite(horizonDays) ? horizonDays : 2;
-  const wanted = typeof store === 'string' ? store.toLowerCase() : 'all';
+  const wanted = typeof store === 'string' ? storeId(store) : 'all';
   const now = new Map();
   const later = [];
 

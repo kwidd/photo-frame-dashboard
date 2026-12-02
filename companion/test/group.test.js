@@ -40,6 +40,24 @@ test('the horizon is counted in calendar days, inclusive at the edge', () => {
   expect(at('2026-11-30', 2)).toEqual({ now: 0, later: 1 });
 });
 
+// 2026 US DST: spring forward 2026-03-08 (a 23h day), fall back 2026-11-01 (a 25h day). Crossing
+// the autumn change, Nov 1 -> Nov 3 is 49 raw hours, so a raw-millisecond difference reads it as
+// beyond a 2-day horizon; only this direction bites. Spring (47 raw hours) cannot discriminate
+// against raw or floored arithmetic, so it is kept as a regression pin only.
+describe('the horizon is calendar days across a DST change', () => {
+  const need = (date) => [{ id: 'm', title: 'Fish night', date, recipe: recipe(['Spinach']) }];
+  const counts = (today, date, horizonDays) =>
+    groupList({ tasks: [t('x', 'Spinach')], meals: need(date), today, horizonDays }).counts;
+  test('autumn: two calendar days out is inside a 2-day horizon', () => {
+    expect(counts(D('2026-11-01'), D('2026-11-03'), 2)).toEqual({ now: 1, later: 0 });
+    expect(counts(D('2026-11-01'), D('2026-11-04'), 2)).toEqual({ now: 0, later: 1 });
+  });
+  test('spring: two calendar days out is beyond a 1-day horizon and inside a 2-day one (pin)', () => {
+    expect(counts(D('2026-03-07'), D('2026-03-09'), 2)).toEqual({ now: 1, later: 0 });
+    expect(counts(D('2026-03-07'), D('2026-03-09'), 1)).toEqual({ now: 0, later: 1 });
+  });
+});
+
 test('a pantry item always stays in buyNow', () => {
   const salt = nowItems(run()).find((i) => i.name === 'Kosher salt');
   expect(salt).toBeDefined();
@@ -147,6 +165,13 @@ test('a perishable needed by two meals is deferred only if the earliest need is 
   const g = groupList({ tasks: [t('x', 'Spinach')], meals, today: D('2026-12-01') });
   expect(g.counts).toEqual({ now: 1, later: 0 });
   expect(nowItems(g)[0].label).toBe('Wed · Soon');
+});
+
+test('the store filter is normalised like storeFor', () => {
+  const ids = (store) => nowItems(run({ store })).map((i) => i.id);
+  expect(ids('@Costco')).toEqual(ids('costco'));
+  expect(ids(' Costco ')).toEqual(ids('costco'));
+  expect(ids('costco').length).toBeGreaterThan(0);
 });
 
 describe('categoryFor', () => {
