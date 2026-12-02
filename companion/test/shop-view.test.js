@@ -550,3 +550,35 @@ describe('orphaned ticks are forgotten on a fresh fetch', () => {
     expect(s.root.querySelector('[data-item="t3"]')).not.toBeNull();
   });
 });
+
+// The cache-first paint put a list on screen before the auth failure is known, so check the 401
+// still wins: a rejected token must never leave a saved list looking current.
+describe('a 401 on the shop route', () => {
+  test('replaces the cache-first paint with the setup screen and keeps the token', async () => {
+    const s = boot();
+    await s.shell.go('shop'); // warm the caches
+    const { TodoistAuthError } = await import('../src/todoist/client.js');
+    const dead = client({ listProjects: async () => { throw new TodoistAuthError(401, ''); } });
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    const again = mountShell(root, { cache: s.cache, queue: s.queue, createClient: () => dead, today: D('2026-12-01') });
+    await again.go('shop');
+    expect(root.querySelector('input')).not.toBeNull();
+    expect(root.textContent).toMatch(/sign in again/i);
+    expect(root.querySelector('[data-item]')).toBeNull();
+    expect(root.textContent).not.toMatch(/nothing left/i);
+    expect(s.cache.store[TOKEN_KEY]).toBe('tok');
+  });
+
+  test('prunes nothing: the fetch never told us what is in the project', async () => {
+    const q = memQueue();
+    q.add({ taskId: 'gone', op: 'complete' });
+    const s = boot(client(), q);
+    const { TodoistAuthError } = await import('../src/todoist/client.js');
+    const dead = client({ listProjects: async () => { throw new TodoistAuthError(401, ''); } });
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    await mountShell(root, { cache: s.cache, queue: q, createClient: () => dead, today: D('2026-12-01') }).go('shop');
+    expect(q.list().map((e) => e.taskId)).toEqual(['gone']);
+  });
+});
