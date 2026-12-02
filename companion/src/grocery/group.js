@@ -12,18 +12,33 @@ export const CATEGORY_ORDER = ['Produce', 'Meat', 'Pantry', 'Household'];
 const HOUSEHOLD_WORDS = ['pods', 'towels', 'soap', 'detergent', 'foil', 'sponges', 'sponge', 'bags', 'wipes', 'tissue'];
 const MEAT_WORDS = ['shrimp', 'cod', 'salmon', 'fillet', 'fillets', 'beef', 'chicken', 'pork', 'lamb', 'mince', 'sausage', 'sausages', 'bacon', 'steak', 'tuna', 'fish'];
 
+export const STORES = ['costco', 'market'];
+export const DEFAULT_STORE = 'market';
+
+// The store is named by the Todoist section or any label, ignoring case and a leading "@".
+// Anything that names no known store is the default store.
+export function storeFor(task) {
+  const names = [task && task.sectionName, ...(task && Array.isArray(task.labels) ? task.labels : [])];
+  for (const n of names) {
+    if (typeof n !== 'string') continue;
+    const id = n.trim().replace(/^@/, '').toLowerCase();
+    if (STORES.includes(id)) return id;
+  }
+  return DEFAULT_STORE;
+}
+const PRODUCE_WORDS = ['cauliflower', 'leek', 'leeks', 'lemon', 'lemons', 'lime', 'limes', 'onion', 'onions', 'garlic', 'carrot', 'carrots', 'beans', 'lettuce', 'cucumber', 'pepper', 'peppers', 'apple', 'apples', 'berries', 'herbs', 'potatoes', 'broccoli'];
+
 const words = (s) => String(s).toLowerCase().split(/[^a-z]+/);
 const hasAny = (tokens, list) => tokens.some((t) => list.includes(t));
 
+// Category comes only from the item name. A Todoist section names a store, never an aisle.
 export function categoryFor(task) {
-  const section = task && typeof task.sectionName === 'string' ? task.sectionName.trim() : '';
-  if (section) return CATEGORY_ORDER.find((c) => c.toLowerCase() === section.toLowerCase()) || section;
   const name = task && typeof task.content === 'string' ? task.content : '';
   const tokens = words(name);
   if (hasAny(tokens, HOUSEHOLD_WORDS)) return 'Household';
   if (classify(name) === 'pantry' || hasAny(tokens, PANTRY_MARKERS)) return 'Pantry';
   if (hasAny(tokens, MEAT_WORDS)) return 'Meat';
-  return classify(name) === 'perishable' ? 'Produce' : 'Pantry';
+  return classify(name) === 'perishable' || hasAny(tokens, PRODUCE_WORDS) ? 'Produce' : 'Pantry';
 }
 
 // A day as a count of local calendar days, so DST and time of day never shift it.
@@ -59,8 +74,7 @@ export function groupList({ tasks, meals, today, horizonDays = 2, store = 'all' 
 
   for (const task of Array.isArray(tasks) ? tasks : []) {
     if (!task || typeof task !== 'object' || task.id == null) continue;
-    const labels = Array.isArray(task.labels) ? task.labels.filter((l) => typeof l === 'string') : [];
-    const itemStore = labels.length ? labels[0].toLowerCase() : null;
+    const itemStore = storeFor(task);
     if (wanted !== 'all' && itemStore !== wanted) continue;
 
     const provenance = provenanceFor(task, meals);

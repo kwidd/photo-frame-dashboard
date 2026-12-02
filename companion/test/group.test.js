@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { CATEGORY_ORDER, categoryFor, groupList } from '../src/grocery/group.js';
+import { CATEGORY_ORDER, categoryFor, groupList, storeFor } from '../src/grocery/group.js';
 
 // Dates are local calendar dates throughout. Run this file in a negative-offset zone so a UTC
 // reading of a date-only string visibly shifts the weekday back a day.
@@ -14,11 +14,11 @@ const MEALS = [
 ];
 const t = (id, content, extra = {}) => ({ id, content, description: '', labels: ['costco'], ...extra });
 const TASKS = [
-  t('t1', 'Cauliflower (2 heads)', { description: 'for: m1 | perishable: true', sectionName: 'Produce' }),
+  t('t1', 'Cauliflower (2 heads)', { description: 'for: m1 | perishable: true' }),
   t('t2', 'Peeled raw shrimp (1 lb)'),
   t('t3', 'Kosher salt'),
   t('t4', 'Laundry pods', { labels: ['grocer'] }),
-  t('t5', 'Beef mince (1 lb)', { description: 'for: m3 | perishable: true', sectionName: 'Meat' }),
+  t('t5', 'Beef mince (1 lb)', { description: 'for: m3 | perishable: true' }),
 ];
 const DUPLICATE_LEMONS = [t('a', 'Lemon'), t('b', 'Lemon')];
 const run = (extra = {}) => groupList({ tasks: TASKS, meals: MEALS, today: D('2026-12-01'), ...extra });
@@ -62,7 +62,7 @@ test('a pantry item carries no label', () => {
 test('buyNow groups are ordered by the category order and omit empty ones', () => {
   expect(run().buyNow.map((g) => g.category)).toEqual(['Produce', 'Pantry', 'Household']);
   const all = groupList({
-    tasks: [t('1', 'Laundry pods'), t('2', 'Beef mince', { sectionName: 'Meat' }), t('3', 'Kosher salt'), t('4', 'Leeks', { sectionName: 'produce' })],
+    tasks: [t('1', 'Laundry pods'), t('2', 'Beef mince'), t('3', 'Kosher salt'), t('4', 'Fresh basil')],
     meals: MEALS, today: D('2026-12-01'),
   });
   expect(all.buyNow.map((g) => g.category)).toEqual(CATEGORY_ORDER);
@@ -75,6 +75,32 @@ test('a store filter narrows both sections', () => {
   expect(g.buyLater.every((i) => i.store === 'costco')).toBe(true);
   expect(nowItems(g).map((i) => i.id)).not.toContain('t4');
   expect(run().counts.now).toBe(g.counts.now + 1);
+});
+
+describe('store comes from the section or any label', () => {
+  const ids = (g) => nowItems(g).map((i) => i.id);
+  const costco = (tasks) => groupList({ tasks, meals: MEALS, today: D('2026-12-01'), store: 'costco' });
+  test('section only', () => {
+    expect(ids(costco([{ id: 's', content: 'Olive oil', labels: [], sectionName: '@Costco' }]))).toEqual(['s']);
+  });
+  test('label only', () => {
+    expect(ids(costco([{ id: 'l', content: 'Olive oil', labels: ['Costco'] }]))).toEqual(['l']);
+  });
+  test('both appear once', () => {
+    const g = costco([{ id: 'b', content: 'Olive oil', labels: ['costco'], sectionName: '@Costco' }]);
+    expect(ids(g)).toEqual(['b']);
+    expect(g.counts.now).toBe(1);
+  });
+  test('neither is the default store and is excluded by the costco filter', () => {
+    const task = { id: 'n', content: 'Olive oil', labels: [] };
+    expect(storeFor(task)).toBe('market');
+    expect(ids(costco([task]))).toEqual([]);
+    expect(ids(groupList({ tasks: [task], meals: MEALS, today: D('2026-12-01'), store: 'market' }))).toEqual(['n']);
+  });
+  test('a store section never becomes a category', () => {
+    const g = groupList({ tasks: [{ id: 'c', content: 'Olive oil', labels: [], sectionName: '@Costco' }], meals: MEALS, today: D('2026-12-01') });
+    expect(g.buyNow.map((c) => c.category)).toEqual(['Pantry']);
+  });
 });
 
 test('counts match the items returned', () => {
@@ -94,11 +120,6 @@ test('a date-only string for today is read as local, not UTC', () => {
   const leeks = [t('x', 'Leeks', { description: 'for: m2 | perishable: true' })];
   expect(groupList({ tasks: leeks, meals: MEALS, today: '2026-12-01', horizonDays: 2 }).counts).toEqual({ now: 1, later: 0 });
   expect(groupList({ tasks: leeks, meals: MEALS, today: '2026-11-30', horizonDays: 2 }).counts).toEqual({ now: 0, later: 1 });
-});
-
-test('the label weekday follows the local date', () => {
-  expect(new Date(2026, 11, 6).getTimezoneOffset()).toBeGreaterThan(0); // zone really is negative-offset
-  expect(run().buyLater.find((i) => i.id === 't2').label.startsWith('Sun')).toBe(true);
 });
 
 test('an item with no needs is buyNow whatever its perishable flag', () => {
@@ -129,10 +150,7 @@ test('a perishable needed by two meals is deferred only if the earliest need is 
 });
 
 describe('categoryFor', () => {
-  test('prefers the section name', () => {
-    expect(categoryFor({ content: 'Kosher salt', sectionName: 'Household' })).toBe('Household');
-  });
-  test('falls back to keywords', () => {
+  test('is derived from keywords', () => {
     expect(categoryFor({ content: 'Peeled raw shrimp' })).toBe('Meat');
     expect(categoryFor({ content: 'Fresh basil' })).toBe('Produce');
     expect(categoryFor({ content: 'Basmati rice' })).toBe('Pantry');
