@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { renderReading } from '../src/views/meal.js';
+import { renderReading, resetGathered } from '../src/views/meal.js';
 import { parseRecipe } from '../src/recipe/parse.js';
 import { FIXTURES } from './fixtures/recipes.js';
 
 const mealOf = (text, over = {}) => ({ id: 'm1', content: 'Bean Tray Night', title: 'Bean Tray Night', date: new Date(2026, 11, 1), sectionName: 'Dinner', recipe: parseRecipe(text), ...over });
 let el;
-beforeEach(() => { el = document.createElement('div'); });
+beforeEach(() => { resetGathered(); el = document.createElement('div'); });
 
 describe('reading view', () => {
   test('shows title, nutrition and timing', () => {

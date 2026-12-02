@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { resetGathered } from '../src/views/meal.js';
 import { mountShell, TOKEN_KEY } from '../src/app/shell.js';
 import { FIXTURES } from './fixtures/recipes.js';
 
@@ -17,6 +18,8 @@ const boot = (c = client) => {
 };
 
 describe('meal route', () => {
+  beforeEach(() => resetGathered());
+
   test('renders the reading view for the requested meal, with its dependents', async () => {
     const s = boot();
     await s.shell.go('meal/t1');

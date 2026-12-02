@@ -6,6 +6,8 @@ const dayName = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? ` on $
 // Ticks are view state, kept per meal so a repaint (cached then fresh, or a return to the app) does not
 // blank them. They are never written to the cache or the queue.
 const gathered = new Map();
+// Clears all ticks; a lifecycle operation (sign-out, tests) rather than a back door.
+export function resetGathered() { gathered.clear(); }
 const URLISH = /^\s*https?:\/\//i;
 
 // A web-sourced recipe has no title (its first line is a URL): use the Todoist task name instead.
