@@ -253,3 +253,145 @@ describe('renderWeek', () => {
     expect(el.textContent).toMatch(/saved/i);
   });
 });
+
+// A4: a renamed section, or a Meals project with no sections, used to render as a legitimately
+// empty week -- "No meals planned this week" plus seven empty days.
+describe('meals outside the Dinner section', () => {
+  const sevenUntagged = () => {
+    const days = emptyDays();
+    days.forEach((d, i) => d.meals.push({
+      id: `u${i}`, sectionName: null, title: `Meal ${i}`, content: `Meal ${i}`, date: d.date, recipe: null,
+    }));
+    return days;
+  };
+
+  test('says how many meals were found and that none is in the Dinner section', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: sevenUntagged(), edges: [], stale: false, problems: [] });
+    expect(el.textContent).toMatch(/7 meals found, none in the Dinner section/i);
+    expect(el.textContent).not.toMatch(/no meals planned/i);
+    expect(el.querySelector('[data-no-dinner]')).not.toBeNull();
+    expect(el.querySelector('[data-no-dinner]').getAttribute('role')).toBe('alert');
+  });
+
+  test('one untagged meal is reported in the singular', () => {
+    const days = emptyDays();
+    days[2].meals.push({ id: 'u', sectionName: 'Supper', title: 'X', content: 'X', date: days[2].date, recipe: null });
+    const el = document.createElement('div');
+    renderWeek(el, { days, edges: [], stale: false, problems: [] });
+    expect(el.textContent).toMatch(/1 meal found, none in the Dinner section/i);
+  });
+
+  test('a genuinely empty week still reads as empty, not as a section problem', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, problems: [] });
+    expect(el.querySelector('[data-no-dinner]')).toBeNull();
+    expect(el.textContent).toMatch(/no meals planned/i);
+  });
+
+  test('a week with a Dinner meal shows neither message', () => {
+    const days = emptyDays();
+    days[1].meals.push({ id: 'd', sectionName: 'Dinner', title: 'X', content: 'X', date: days[1].date, recipe: null });
+    days[2].meals.push({ id: 'b', sectionName: 'Breakfast', title: 'Y', content: 'Y', date: days[2].date, recipe: null });
+    const el = document.createElement('div');
+    renderWeek(el, { days, edges: [], stale: false, problems: [] });
+    expect(el.querySelector('[data-no-dinner]')).toBeNull();
+    expect(el.textContent).not.toMatch(/no meals planned/i);
+  });
+});
+
+// B4 follow-on: problems are surfaced now, so they have to be about recipes the app renders. The
+// live Meals project holds 19 dated tasks outside the Dinner section; reporting their parse
+// problems buried the ones a cook can act on under 57 notes no screen can even show.
+describe('which recipes report problems', () => {
+  test('a parse problem on a non-Dinner task is not reported', async () => {
+    const tasks = [
+      { id: 'd', section_id: 'sd', content: 'Dinner', description: makeRecipe('Dinner'), due: { date: '2026-12-01' } },
+      { id: 'b', section_id: 'sb', content: 'Toast', description: 'not a recipe at all', due: { date: '2026-12-01' } },
+    ];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-01') });
+    expect(w.problems.join(' ')).not.toMatch(/Toast/);
+    expect(w.days[1].meals.map((m) => m.id)).toEqual(['d', 'b']); // still loaded on the week
+  });
+
+  test('a parse problem on a Dinner task is reported', async () => {
+    const tasks = [{ id: 'd', section_id: 'sd', content: 'Mystery night', description: 'not a recipe at all', due: { date: '2026-12-01' } }];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-01') });
+    expect(w.problems).toContain('Mystery night: no INGREDIENTS block');
+  });
+});
+
+// B1: loadWeek hardcoded stale:true on the cached paint, so the first paint of every visit claimed
+// "Could not reach Todoist" for the whole duration of a request that had not failed.
+describe('a cache-first paint is not a failure', () => {
+  test('the cached paint is fromCache and not stale', async () => {
+    const cache = memCache();
+    await loadWeek({ client: fakeClient(TASKS), cache, today: D('2026-12-01') });
+    const seen = [];
+    await loadWeek({ client: fakeClient(TASKS), cache, today: D('2026-12-01'), onCached: (w) => seen.push(w) });
+    expect(seen[0].stale).toBe(false);
+    expect(seen[0].fromCache).toBe(true);
+  });
+
+  test('a fresh load is neither stale nor fromCache', async () => {
+    const w = await loadWeek({ client: fakeClient(TASKS), cache: memCache(), today: D('2026-12-01') });
+    expect(w).toMatchObject({ stale: false, fromCache: false });
+  });
+
+  test('a failed load that falls back to the cache is both stale and fromCache', async () => {
+    const cache = memCache();
+    await loadWeek({ client: fakeClient(TASKS), cache, today: D('2026-12-01') });
+    const w = await loadWeek({ client: fakeClient(TASKS, { fail: new Error('offline') }), cache, today: D('2026-12-01') });
+    expect(w).toMatchObject({ stale: true, fromCache: true, unavailable: null });
+  });
+
+  test('a failed load with nothing saved is stale but not fromCache', async () => {
+    const w = await loadWeek({ client: fakeClient(TASKS, { fail: new Error('offline') }), cache: memCache(), today: D('2026-12-01') });
+    expect(w).toMatchObject({ stale: true, fromCache: false, unavailable: 'offline' });
+  });
+
+  test('renderWeek says refreshing, not failed, for a cache-first paint', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, fromCache: true, problems: [] });
+    expect(el.querySelector('[data-refreshing]')).not.toBeNull();
+    expect(el.textContent).not.toMatch(/could not reach/i);
+    expect(el.textContent).toMatch(/refreshing/i);
+  });
+
+  test('renderWeek still says the plan is saved and unreachable when it is', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: true, fromCache: true, problems: [] });
+    expect(el.querySelector('[data-stale]')).not.toBeNull();
+    expect(el.querySelector('[data-refreshing]')).toBeNull();
+    expect(el.textContent).toMatch(/could not reach todoist/i);
+  });
+});
+
+// D7: the shop route looked projects up twice per visit. Both loaders now take a resolved lookup.
+describe('a hoisted project lookup', () => {
+  test('loadWeek uses a lookup it is handed instead of calling listProjects', async () => {
+    const c = fakeClient(TASKS);
+    const w = await loadWeek({ client: c, cache: memCache(), today: D('2026-12-01'), projects: { meals: { id: 'p1' }, grocery: null } });
+    expect(c.calls).not.toContain('projects');
+    expect(w.days[1].meals).toHaveLength(1);
+  });
+
+  test('loadWeek accepts a promise of a lookup', async () => {
+    const c = fakeClient(TASKS);
+    const w = await loadWeek({ client: c, cache: memCache(), today: D('2026-12-01'), projects: Promise.resolve({ meals: { id: 'p1' } }) });
+    expect(c.calls).not.toContain('projects');
+    expect(w.days[1].meals).toHaveLength(1);
+  });
+
+  test('loadGroceryTasks uses a lookup it is handed', async () => {
+    const calls = [];
+    const c = {
+      listProjects: async () => { calls.push('projects'); return PROJECTS; },
+      listTasks: async () => [{ id: 'g1', content: 'Rice', section_id: null, labels: [] }],
+      listSections: async () => [],
+    };
+    const tasks = await loadGroceryTasks({ client: c, projects: { meals: null, grocery: { id: 'p2' } } });
+    expect(calls).toEqual([]);
+    expect(tasks.map((t) => t.id)).toEqual(['g1']);
+  });
+});

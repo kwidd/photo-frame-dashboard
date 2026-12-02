@@ -137,3 +137,32 @@ describe('shell routing', () => {
     expect(s.root.querySelector('[data-retry]')).not.toBeNull();
   });
 });
+
+// D6: a role="alert" failure and a role="status" notice used to share one orange border, so
+// "Could not reach Todoist" and "Showing the saved plan" looked identical.
+describe('notices look different from failures', () => {
+  test('base.css gives the three banner kinds different borders and colours', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(`${process.cwd()}/src/css/base.css`, 'utf8');
+    const rule = (sel) => css.split('}').find((r) => r.includes(sel + ' '));
+    const [err, warn, info] = ['.banner-error', '.banner-warn', '.banner-info'].map(rule);
+    for (const [sel, r] of [['.banner-error', err], ['.banner-warn', warn], ['.banner-info', info]]) {
+      expect(r, sel).toBeTruthy();
+      expect(r, sel).toMatch(/border-color|color/);
+    }
+    expect(err).not.toBe(warn);
+    expect(warn).not.toBe(info);
+  });
+
+  test('every banner in the app declares which kind it is', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const files = ['views/week.js', 'views/shop.js', 'views/meal.js', 'app/shell.js', 'app/setup.js'];
+    expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['meal.js', 'shop.js', 'week.js']);
+    for (const f of files) {
+      const src = readFileSync(`${process.cwd()}/src/${f}`, 'utf8');
+      for (const m of src.matchAll(/class="banner([^"]*)"/g)) {
+        expect(m[1], `${f}: ${m[0]}`).toMatch(/banner-(error|warn|info)/);
+      }
+    }
+  });
+});

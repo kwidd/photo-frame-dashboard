@@ -92,3 +92,46 @@ test('nothing throws on hostile input', () => {
   expect(provenanceFor(null, null)).toMatchObject({ source: 'none', needs: [] });
   expect(inferProvenance('Lemon', 'nope')).toMatchObject({ source: 'none' });
 });
+
+// A7: a freeform description line that happens to start "for:" is prose, not a declaration. Reading
+// it as one suppressed inference entirely and invented ids out of sentence fragments.
+describe('a declaration is ids, not prose', () => {
+  test.each([
+    ['for: Sunday dinner, ask Sam'],
+    ['for: the lunchbox run'],
+    ['for: whoever gets home first | perishable: true'],
+  ])('%s falls through to inference', (line) => {
+    expect(readProvenance(line)).toBeNull();
+  });
+
+  test('a freeform for: line still gets inferred provenance from the ingredient lines', () => {
+    const p = provenanceFor({ content: 'Cod fillets (about 1 1/4 lb)', description: 'for: Sunday dinner, ask Sam' }, MEALS);
+    expect(p.source).toBe('inferred');
+    expect(p.needs.map((n) => n.mealId)).toEqual(['m1']);
+  });
+
+  test('real ids are still read, including a later line after a prose one', () => {
+    expect(readProvenance('for: a note about Sunday\nfor: m1, m2')).toEqual({
+      source: 'declared', perishable: null, ids: ['m1', 'm2'],
+    });
+    expect(readProvenance('for: 6cFfmQgXv9, task_2-b')).toMatchObject({ ids: ['6cFfmQgXv9', 'task_2-b'] });
+  });
+});
+
+// D5: an omitted perishable flag is unknown, not false. Falling back to the classifier is strictly
+// better than assuming the planner meant "not perishable".
+describe('a declaration that omits perishable', () => {
+  test('falls back to classifying the item name', () => {
+    const fresh = provenanceFor({ content: 'Peeled raw shrimp (1 lb)', description: 'for: m1' }, MEALS);
+    expect(fresh).toMatchObject({ source: 'declared', perishable: true });
+    const pantry = provenanceFor({ content: 'Kosher salt', description: 'for: m1' }, MEALS);
+    expect(pantry).toMatchObject({ source: 'declared', perishable: false });
+    const unknown = provenanceFor({ content: 'Zorbrix pouch', description: 'for: m1' }, MEALS);
+    expect(unknown).toMatchObject({ source: 'declared', perishable: false });
+  });
+
+  test('an explicit flag still wins over the classifier', () => {
+    expect(provenanceFor({ content: 'Peeled raw shrimp', description: 'for: m1 | perishable: false' }, MEALS).perishable).toBe(false);
+    expect(provenanceFor({ content: 'Kosher salt', description: 'for: m1 | perishable: true' }, MEALS).perishable).toBe(true);
+  });
+});

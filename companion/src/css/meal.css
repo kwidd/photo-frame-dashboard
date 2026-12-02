@@ -21,6 +21,8 @@
 .eater-note { color: var(--eater-note); font-size: .95rem; }
 .variant { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 8px; }
 .variant p { margin: 4px 0 0; }
+.closing { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 14px; }
+.closing p { margin: 4px 0 0; color: var(--ink-2); }
 .raw { white-space: pre-wrap; word-break: break-word; font: inherit; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px 14px; }
 
 /* Cooking step mode: read from arm's length. Body type is never below 22px. */

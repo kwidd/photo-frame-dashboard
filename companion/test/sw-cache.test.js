@@ -117,3 +117,14 @@ test('install: a failing critical entry rejects, and precache bypasses the HTTP 
   const reqs = c.addAll.mock.calls[0][0];
   expect(reqs[0].cache).toBe('reload');
 });
+
+// A6: a precache object with a valid `critical` array but a missing or non-array `optional` used to
+// throw inside installShell, rejecting the install so that no worker existed at all.
+test.each([[undefined], [null], ['/icon-192.png'], [{}], [7]])
+('install: a non-array optional list (%j) still installs the shell', async (optional) => {
+  const c = { addAll: vi.fn(async () => {}), add: vi.fn(async () => {}) };
+  const api = { open: async () => c };
+  await expect(installShell(api, ['/', '/assets/a.js'], optional)).resolves.toBeUndefined();
+  expect(c.addAll).toHaveBeenCalledTimes(1);
+  expect(c.add).not.toHaveBeenCalled();
+});

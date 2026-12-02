@@ -33,8 +33,10 @@ export function renderReading(container, { meal, dependents = [], onStartCooking
   const head = `${BACK}<h1 class="meal-h">${esc(mealTitle(meal))}</h1>`;
 
   if (!recipe.ok) {
-    // Not in the planner's format: show what is there, offer nothing that depends on structure.
-    container.innerHTML = `<article class="reading">${head}<pre class="raw" data-raw>${esc(recipe.raw)}</pre></article>`;
+    // Not in the planner's format: show what is there, offer nothing that depends on structure,
+    // and say why -- a cook who is used to the step view needs to know this screen is the fallback
+    // and not a broken app.
+    container.innerHTML = `<article class="reading">${head}<p class="banner banner-warn" data-raw-why role="status">This recipe is not in the usual format, so it is shown exactly as it is written in Todoist. Step-by-step cooking is not available for it.</p><pre class="raw" data-raw>${esc(recipe.raw)}</pre></article>`;
     return;
   }
 
@@ -44,6 +46,10 @@ export function renderReading(container, { meal, dependents = [], onStartCooking
   const steps = recipe.steps.map((s) => `<li class="step" data-step="${s.n}"><span class="step-n" aria-hidden="true">${s.n}</span><div><p>${esc(s.text)}</p>${
     s.eaterNotes.map((e) => `<p class="eater-note"><strong>${esc(e.eater)}</strong> ${esc(e.text)}</p>`).join('')}</div></li>`).join('');
   const variants = recipe.variants.map((v) => `<div class="variant" data-variant><strong>${esc(v.eater)}</strong><p>${esc(v.text)}</p></div>`).join('');
+  // Trailing prose the format does not describe. It is shown rather than dropped: a closing note
+  // about textures or allergens is the last thing that may go missing from a cooking screen.
+  const closing = (Array.isArray(recipe.closingNotes) ? recipe.closingNotes : [])
+    .map((n) => `<p>${esc(n)}</p>`).join('');
   const start = typeof onStartCooking === 'function' ? '<button type="button" class="start" data-start>Start cooking</button>' : '';
 
   container.innerHTML = `<article class="reading">${head}${facts(recipe)}${
@@ -52,7 +58,8 @@ export function renderReading(container, { meal, dependents = [], onStartCooking
     recipe.makes ? `<p class="makes">Makes: ${esc(recipe.makes)}</p>` : ''}${notes}${start}
     <section><h2>Ingredients <span class="gathered" data-gathered role="status"></span></h2><ul class="ings">${ings}</ul></section>
     <section><h2>Steps</h2><ol class="steps">${steps}</ol></section>${
-    variants ? `<section><h2>Variants</h2>${variants}</section>` : ''}</article>`;
+    variants ? `<section><h2>Variants</h2>${variants}</section>` : ''}${
+    closing ? `<section class="closing" data-closing><h2>Notes</h2>${closing}</section>` : ''}</article>`;
 
   // Gathered ticks are view state only: not groceries, never queued or cached.
   const total = recipe.ingredients.length;

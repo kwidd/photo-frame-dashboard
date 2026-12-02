@@ -1,24 +1,16 @@
 // Judges a grocery item name as perishable (buy closer to the day it is needed), pantry (buy now),
 // or unknown. Matching is by whole word, so "can" does not match inside "cantaloupe". Pantry-form
-// markers are checked first, so "Canned tomatoes" is pantry even though "tomatoes" is fresh.
+// markers are checked first, so "Canned tomatoes" is pantry even though "tomatoes" is fresh, and so
+// are "Tomato sauce", "Raw honey" and "Raw almonds" -- all three of which would otherwise be
+// deferred, which is the unsafe direction.
 // Never throws: anything that is not a usable string reads as unknown.
+//
+// The vocabulary lives in food.js, which is the single source of truth for both this question and
+// group.js's "which aisle". Do not add a word here.
 
-export const PANTRY_MARKERS = [
-  'canned', 'can', 'dry', 'dried', 'jar', 'frozen', 'pods', 'towels',
-  'salt', 'rice', 'chickpeas',
-];
-
-export const FRESH_MARKERS = [
-  'fresh', 'raw', 'fillet', 'fillets', 'shrimp', 'cod', 'salmon',
-  'basil', 'spinach', 'tomato', 'tomatoes',
-];
-
-const words = (s) => s.toLowerCase().split(/[^a-z]+/);
+export { PANTRY_MARKERS, FRESH_MARKERS } from './food.js';
+import { freshnessOf } from './food.js';
 
 export function classify(itemName) {
-  if (typeof itemName !== 'string') return 'unknown';
-  const tokens = words(itemName);
-  if (tokens.some((t) => PANTRY_MARKERS.includes(t))) return 'pantry';
-  if (tokens.some((t) => FRESH_MARKERS.includes(t))) return 'perishable';
-  return 'unknown';
+  return freshnessOf(itemName);
 }

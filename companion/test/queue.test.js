@@ -69,3 +69,21 @@ test('remove returns false and the entry survives when storage refuses', () => {
   expect(queue.remove('t1')).toBe(false);
   expect(queue.has('t1')).toBe(true);
 });
+
+// A2: a corrupt entry must not make `has` throw. The shell calls it from a click listener, where an
+// exception escapes and the shop stops responding to taps with no way back but clearing site data.
+test('a non-object entry is filtered out of the queue rather than poisoning it', () => {
+  localStorage.setItem('companion.queue', JSON.stringify({ value: [null], savedAt: 1 }));
+  expect(queue.list()).toEqual([]);
+  expect(() => queue.has('t1')).not.toThrow();
+  expect(queue.has('t1')).toBe(false);
+  expect(queue.ageMs(Date.now())).toBeNull();
+});
+
+test('a mixed queue keeps only the entries with a string taskId', () => {
+  localStorage.setItem('companion.queue', JSON.stringify({ value: [
+    null, 7, 'x', [], { op: 'check', at: 1 }, { taskId: 5, at: 1 }, { taskId: 't1', op: 'check', at: 1 },
+  ], savedAt: 1 }));
+  expect(queue.list()).toEqual([{ taskId: 't1', op: 'check', at: 1 }]);
+  expect(queue.has('t1')).toBe(true);
+});

@@ -40,7 +40,9 @@ const reloadRequest = (u) => new Request(new URL(u, self.location.origin), { cac
 export async function installShell(cacheApi, critical = PRECACHE.critical, optional = PRECACHE.optional) {
   const c = await cacheApi.open(CACHE_NAME);
   await c.addAll(critical.map((u) => reloadRequest(u)));
-  await Promise.allSettled(optional.map((u) => c.add(reloadRequest(u))));
+  // Best effort really is best effort: a missing or malformed optional list must not reject the
+  // install, because a rejected install leaves the app with no service worker at all.
+  await Promise.allSettled((Array.isArray(optional) ? optional : []).map((u) => c.add(reloadRequest(u))));
 }
 
 export async function cleanupOldCaches(cacheApi) {

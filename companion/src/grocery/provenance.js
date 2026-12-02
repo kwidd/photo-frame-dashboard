@@ -12,15 +12,23 @@ export function normaliseItemName(name) {
   return name.replace(/\s*\([^()]*\)\s*$/, '').trim().toLowerCase();
 }
 
+// A declaration names task ids, which is all the planner will ever emit: no whitespace, no
+// punctuation beyond - and _. A freeform description line that happens to begin "for:" ("for:
+// Sunday dinner, ask Sam") is prose, and reading it as a declaration both invents ids out of
+// sentence fragments and suppresses inference, which is the only provenance a hand-added item has.
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 // Parses a `for: m1, m2 | perishable: true` line out of a description. Other lines are ignored.
+// `perishable` is null when the line omits the flag: omitted is unknown, not false, and the caller
+// classifies the item name instead of assuming the planner meant "safe to defer".
 export function readProvenance(description) {
   if (typeof description !== 'string') return null;
   for (const line of description.split(/\r?\n/)) {
     const m = line.match(/^\s*for:\s*([^|]*?)\s*(?:\|\s*perishable:\s*(true|false)\s*)?$/i);
     if (!m) continue;
     const ids = m[1].split(',').map((s) => s.trim()).filter(Boolean);
-    if (!ids.length) continue;
-    return { source: 'declared', perishable: (m[2] || '').toLowerCase() === 'true', ids };
+    if (!ids.length || !ids.every((id) => ID.test(id))) continue;
+    return { source: 'declared', perishable: m[2] === undefined ? null : m[2].toLowerCase() === 'true', ids };
   }
   return null;
 }
@@ -61,7 +69,12 @@ export function provenanceFor(task, meals) {
         .map((id) => list.find((m) => m && m.id === id))
         .filter(Boolean)
         .map(need);
-      return { source: 'declared', perishable: declared.perishable, needs };
+      // An omitted flag falls back to the classifier rather than to false: the planner not saying
+      // is not the planner saying no.
+      const perishable = declared.perishable === null
+        ? classify(task && task.content) === 'perishable'
+        : declared.perishable;
+      return { source: 'declared', perishable, needs };
     }
     return inferProvenance(task && task.content, meals);
   } catch {

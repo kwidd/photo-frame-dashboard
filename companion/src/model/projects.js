@@ -13,8 +13,10 @@ export async function findProjects(client) {
 
 // Grocery tasks with `sectionName` joined on, because groupList decides an item's store from the
 // section name and Todoist tasks only carry section_id. [] when the project does not exist.
-export async function loadGroceryTasks({ client }) {
-  const { grocery } = await findProjects(client);
+// `projects` is an already-resolved (or in-flight) findProjects lookup, shared with loadWeek so one
+// visit costs one listProjects round trip.
+export async function loadGroceryTasks({ client, projects } = {}) {
+  const { grocery } = await (projects ?? findProjects(client));
   if (!grocery) return [];
   const [tasks, sections] = await Promise.all([
     client.listTasks({ projectId: grocery.id }),

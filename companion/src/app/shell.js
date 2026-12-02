@@ -3,7 +3,7 @@ import * as defaultCache from '../store/cache.js';
 import { createClient as defaultCreateClient, TodoistAuthError } from '../todoist/client.js';
 import * as defaultQueue from '../store/queue.js';
 import { loadWeek } from '../model/week.js';
-import { loadGroceryTasks } from '../model/projects.js';
+import { findProjects, loadGroceryTasks } from '../model/projects.js';
 import { groupList } from '../grocery/group.js';
 import { renderWeek } from '../views/week.js';
 import { renderReading, renderStep } from '../views/meal.js';
@@ -87,7 +87,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
           onRoute('setup');
           showSetup('Todoist rejected the saved token. Please sign in again.');
         } else {
-          view.innerHTML = `<p class="banner" role="alert">Something went wrong loading the ${mealId === null ? 'week' : 'meal'}.</p><button type="button" data-retry>Try again</button>`;
+          view.innerHTML = `<p class="banner banner-error" role="alert">Something went wrong loading the ${mealId === null ? 'week' : 'meal'}.</p><button type="button" data-retry>Try again</button>`;
           view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
         }
       }
@@ -99,21 +99,62 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   // Slim, because only these fields feed the list; the cache is the offline fallback in the shop.
   const slimTask = (t) => ({ id: t.id, content: t.content, description: t.description, labels: t.labels, sectionName: t.sectionName ?? null });
 
+  // A queued tick whose task is no longer in the grocery project can never be matched to a row
+  // again: Todoist excludes completed tasks, and next week's plan brings new ids. Left alone the
+  // entry sits in the banner for ever, counting a check that matches nothing on screen and that the
+  // user has no control to clear -- and a number that only rises gets ignored, which defeats the
+  // banner. Forgetting it is NOT a sync: nothing is sent, nothing is drained, no write of any kind
+  // happens. It drops a local note whose subject is already complete in Todoist, so a future replay
+  // of that note would have been a no-op anyway.
+  //
+  // Only ever on a fresh, successful fetch of the WHOLE grocery project. Never on the stale or
+  // offline path (the fetched set is the cache, not the truth) and never when the project was not
+  // found (a renamed project is not an empty project, and that would wipe the whole queue).
+  const forgetOrphanedTicks = (fetched, groceryProject) => {
+    if (!groceryProject) return;
+    try {
+      const live = new Set(fetched.map((t) => String(t.id)));
+      for (const e of queue.list()) if (!live.has(String(e.taskId))) queue.remove(e.taskId);
+    } catch { /* an over-counting banner beats a broken shop screen */ }
+  };
+
+  const savedGrocery = () => {
+    try {
+      const hit = cache.read(GROCERY_CACHE_KEY);
+      return hit && Array.isArray(hit.value) ? hit.value : null;
+    } catch { return null; }
+  };
+
   async function goShop(token, mine, requested) {
     const client = createClient({ token });
     const when = today || new Date();
     let tasks;
     let stale = false;
+    let fromCache = false;
     let meals = [];
     let mealsMissing = false;
+    // One project lookup for both loaders: this screen used to spend two paginated listProjects
+    // round trips per visit, on the connection least able to afford them.
+    const projects = findProjects(client);
+    // loadWeek hands the cached week back synchronously, before it awaits anything, so `meals` is
+    // populated in time for the cache-first paint below.
+    const weekLoad = loadWeek({
+      client, cache, today: when, projects, onCached: (w) => { meals = w.days.flatMap((d) => d.meals); },
+    });
+    // Cache-first. This screen is read standing in an aisle: show the saved list at once, labelled
+    // as refreshing rather than as failed, instead of leaving the previous route on screen.
+    const saved = savedGrocery();
+    if (saved && mine === seq) { tasks = saved; fromCache = true; paintShop(); }
     try {
       // loadWeek falls back to its own cache when offline, so meals (for the day-and-meal labels) survive either way.
-      const [week, fresh] = await Promise.all([
-        loadWeek({ client, cache, today: when }).then((w) => { meals = w.days.flatMap((d) => d.meals); mealsMissing = !!w.unavailable; return w; }),
-        loadGroceryTasks({ client }),
+      const [, fresh] = await Promise.all([
+        weekLoad.then((w) => { meals = w.days.flatMap((d) => d.meals); mealsMissing = !!w.unavailable; return w; }),
+        loadGroceryTasks({ client, projects }),
       ]);
       tasks = fresh.map(slimTask);
+      fromCache = false;
       cache.write(GROCERY_CACHE_KEY, tasks); // a refused write only costs the offline fallback
+      forgetOrphanedTicks(tasks, (await projects).grocery);
     } catch (err) {
       if (mine !== seq) return;
       if (err instanceof TodoistAuthError) {
@@ -122,24 +163,33 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
         showSetup('Todoist rejected the saved token. Please sign in again.');
         return;
       }
-      const hit = cache.read(GROCERY_CACHE_KEY);
-      if (!hit || !Array.isArray(hit.value)) {
-        view.innerHTML = '<p class="banner" role="alert">Something went wrong loading the grocery list.</p><button type="button" data-retry>Try again</button>';
+      const hit = savedGrocery();
+      if (!hit) {
+        view.innerHTML = '<p class="banner banner-error" role="alert">Something went wrong loading the grocery list.</p><button type="button" data-retry>Try again</button>';
         view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
         return;
       }
-      tasks = hit.value;
+      tasks = hit;
       stale = true;
+      fromCache = true;
     }
     if (mine !== seq) return;
+    paintShop();
+
     // Ticks never touch the network: the queue is local, and the only thing waiting on it is the redraw.
-    const paint = () => renderShop(view, {
-      list: groupList({ tasks, meals, today: when, store: shopStore }),
-      queue, store: shopStore, stale, mealsMissing, state: shopState,
-      onToggle: (id) => (queue.has(id) ? queue.remove(id) : queue.add({ taskId: id, op: 'complete' })),
-      onStoreChange: (s) => { shopStore = s; paint(); },
-    });
-    paint();
+    function paintShop() {
+      renderShop(view, {
+        list: groupList({ tasks, meals, today: when, store: shopStore }),
+        queue, store: shopStore, stale, fromCache, mealsMissing, state: shopState,
+      // Defensive: this runs inside a click listener, so a throw here escapes the listener, leaves
+      // no refusal on screen and makes the shop stop responding to taps. A failure returns false,
+      // which renderShop says out loud.
+        onToggle: (id) => {
+          try { return queue.has(id) ? queue.remove(id) : queue.add({ taskId: id, op: 'complete' }); } catch { return false; }
+        },
+        onStoreChange: (s) => { shopStore = s; paintShop(); },
+      });
+    }
   }
 
   function drawMeal(week, id) {

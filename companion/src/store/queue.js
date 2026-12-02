@@ -6,9 +6,14 @@ import { read, write } from './cache.js';
 
 const KEY = 'companion.queue';
 
+// Entries are filtered to the shape the rest of the module reads, not just to "an array". A stored
+// `[null]` -- an evicted, truncated or hand-edited store -- would otherwise make `has` throw from
+// inside a click listener, which silently freezes the shop screen.
+const usable = (e) => e !== null && typeof e === 'object' && !Array.isArray(e) && typeof e.taskId === 'string';
+
 export function list() {
   const hit = read(KEY);
-  return hit && Array.isArray(hit.value) ? hit.value : [];
+  return hit && Array.isArray(hit.value) ? hit.value.filter(usable) : [];
 }
 
 export function add({ taskId, op }) {

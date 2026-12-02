@@ -172,3 +172,42 @@ SECOND: <iframe src=x></iframe>`;
     }
   });
 });
+
+// A1: a closing note about textures or allergens must reach the screen.
+describe('closing notes', () => {
+  test('trailing prose after the variants is rendered', () => {
+    renderReading(el, { meal: mealOf(FIXTURES.full) });
+    const notes = el.querySelectorAll('[data-closing] p');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toBe('(Check textures and allergens before serving.)');
+  });
+
+  test('a recipe with no closing notes renders no closing section', () => {
+    renderReading(el, { meal: mealOf(FIXTURES.mixedCase) });
+    expect(el.querySelector('[data-closing]')).toBeNull();
+  });
+
+  test('markup in a closing note is escaped', () => {
+    renderReading(el, { meal: mealOf(FIXTURES.full + '\n<img src=x onerror=alert(1)>') });
+    expect(el.querySelector('[data-closing] img')).toBeNull();
+    expect(el.querySelector('[data-closing]').textContent).toContain('<img src=x');
+  });
+
+  test('a meal object with no closingNotes field does not break the view', () => {
+    const meal = mealOf(FIXTURES.full);
+    delete meal.recipe.closingNotes;
+    expect(() => renderReading(el, { meal })).not.toThrow();
+    expect(el.querySelector('[data-closing]')).toBeNull();
+  });
+});
+
+// B4: the raw fallback has to say why it looks different and that step mode is gone.
+describe('the raw fallback explains itself', () => {
+  test('says the recipe is not in the usual format and that step mode is unavailable', () => {
+    renderReading(el, { meal: mealOf(FIXTURES.urlFirst), onStartCooking: () => {} });
+    const why = el.querySelector('[data-raw-why]');
+    expect(why).not.toBeNull();
+    expect(why.textContent).toMatch(/format/i);
+    expect(why.textContent).toMatch(/step/i);
+  });
+});

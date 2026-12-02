@@ -25,8 +25,8 @@ function pendingCount(queue) {
 // `state` is view state the caller keeps for the life of the screen: it holds the last refused write so the
 // notice survives redraws (a filter change, another tick) until a write succeeds. `mealsMissing` says the week
 // failed to load, so day tags are unavailable.
-export function renderShop(container, { list, queue, store = 'all', stale = false, mealsMissing = false, state = {}, onToggle, onStoreChange } = {}) {
-  draw(container, { list, queue, store, stale, mealsMissing, state, onToggle, onStoreChange });
+export function renderShop(container, { list, queue, store = 'all', stale = false, fromCache = false, mealsMissing = false, state = {}, onToggle, onStoreChange } = {}) {
+  draw(container, { list, queue, store, stale, fromCache, mealsMissing, state, onToggle, onStoreChange });
 }
 
 function draw(container, opts) {
@@ -52,13 +52,20 @@ function draw(container, opts) {
 
   const n = pendingCount(queue);
   const unsynced = n > 0
-    ? `<p class="banner shop-unsynced" data-unsynced role="status">${n} ${n === 1 ? 'check is' : 'checks are'} not synced to Todoist. They live only on this phone.${ageText(queue, now)}</p>`
+    ? `<p class="banner banner-warn shop-unsynced" data-unsynced role="status">${n} ${n === 1 ? 'check is' : 'checks are'} not synced to Todoist. They live only on this phone.${ageText(queue, now)}</p>`
     : '';
 
-  container.innerHTML = `<div class="shop"><div class="shop-filters" role="group" aria-label="Store">${filters}</div>${
-    opts.stale ? '<p class="banner" role="status">Showing the saved list. Could not reach Todoist.</p>' : ''}${
-    opts.mealsMissing ? '<p class="banner" data-no-tags role="status">This week\u2019s meals could not be loaded, so day tags are unavailable. Fresh items are listed under buy now.</p>' : ''}${
-    unsynced}${notice ? `<p class="banner" role="alert">${notice}</p>` : ''}${empty}${cats}${later}</div>`;
+  // `stale` is a failure we recovered from; `fromCache` on its own is the first paint of a request
+  // that has not failed. Saying "could not reach Todoist" for the latter cried wolf on every visit.
+  const age = opts.stale
+    ? '<p class="banner banner-warn" data-stale role="status">Showing the saved list. Could not reach Todoist.</p>'
+    : opts.fromCache
+      ? '<p class="banner banner-info" data-refreshing role="status">Saved list \u00b7 refreshing\u2026</p>'
+      : '';
+
+  container.innerHTML = `<div class="shop"><div class="shop-filters" role="group" aria-label="Store">${filters}</div>${age}${
+    opts.mealsMissing ? '<p class="banner banner-warn" data-no-tags role="status">This week\u2019s meals could not be loaded, so day tags are unavailable. Fresh items are listed under buy now.</p>' : ''}${
+    unsynced}${notice ? `<p class="banner banner-error" role="alert">${notice}</p>` : ''}${empty}${cats}${later}</div>`;
 
   container.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
     if (typeof onStoreChange === 'function') onStoreChange(b.dataset.filter);

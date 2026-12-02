@@ -42,24 +42,35 @@ function build(rawTasks, today, problems) {
     const day = date && slot.get(key(date));
     if (!day) continue;
     const recipe = parseRecipe(typeof t.description === 'string' ? t.description : '');
-    for (const p of recipe.problems) problems.push(`${t.content}: ${p}`);
-    day.meals.push({ id: t.id, title: t.content, content: t.content, date, recipe, sectionName: typeof t.sectionName === 'string' ? t.sectionName : null });
+    const sectionName = typeof t.sectionName === 'string' ? t.sectionName : null;
+    // Only the recipes this app renders. The Meals project also holds dated tasks outside the
+    // Dinner section (lunches, reminders, notes); reporting their parse problems buries the ones a
+    // cook can act on under dozens no screen can show.
+    if (sectionName === DINNER_SECTION) for (const p of recipe.problems) problems.push(`${t.content}: ${p}`);
+    day.meals.push({ id: t.id, title: t.content, content: t.content, date, recipe, sectionName });
   }
   return { days, edges: chainEdges(days.flatMap((d) => d.meals)) };
 }
 
-export async function loadWeek({ client, cache, today = new Date(), onCached } = {}) {
+// `projects` is an already-resolved (or in-flight) findProjects lookup, so a caller that needs both
+// the week and the grocery list pays for one listProjects round trip rather than two.
+//
+// Two different facts about the data, never conflated: `fromCache` says this came off the device,
+// `stale` says the network failed. The first paint of a visit is fromCache and NOT stale -- the
+// request has not failed and usually will not, and claiming otherwise cried wolf on every weak
+// signal in a shop.
+export async function loadWeek({ client, cache, today = new Date(), onCached, projects } = {}) {
   const problems = [];
   const cached = cache.read(WEEK_CACHE_KEY);
   const cachedTasks = cached && Array.isArray(cached.value) ? cached.value : null;
   if (cachedTasks && onCached) {
-    try { onCached({ ...build(cachedTasks, today, []), stale: true, unavailable: null, problems: [] }); } catch { /* a view error must not stop the refresh */ }
+    try { onCached({ ...build(cachedTasks, today, []), stale: false, fromCache: true, unavailable: null, problems: [] }); } catch { /* a view error must not stop the refresh */ }
   }
   try {
-    const { meals } = await findProjects(client);
+    const { meals } = await (projects ?? findProjects(client));
     if (!meals) {
       problems.push(`No Todoist project named "${MEALS_PROJECT}" was found.`);
-      return { ...build([], today, problems), stale: false, unavailable: 'no-project', problems };
+      return { ...build([], today, problems), stale: false, fromCache: false, unavailable: 'no-project', problems };
     }
     const [all, sections] = await Promise.all([
       client.listTasks({ projectId: meals.id }),
@@ -71,9 +82,9 @@ export async function loadWeek({ client, cache, today = new Date(), onCached } =
       .map((t) => ({ ...t, sectionName: names.get(t.section_id) ?? null }));
     const raw = tasks.map(slim);
     cache.write(WEEK_CACHE_KEY, raw);
-    return { ...build(raw, today, problems), stale: false, unavailable: null, problems };
+    return { ...build(raw, today, problems), stale: false, fromCache: false, unavailable: null, problems };
   } catch (err) {
     if (err instanceof TodoistAuthError) throw err;
-    return { ...build(cachedTasks || [], today, problems), stale: true, unavailable: cachedTasks ? null : 'offline', problems };
+    return { ...build(cachedTasks || [], today, problems), stale: true, fromCache: !!cachedTasks, unavailable: cachedTasks ? null : 'offline', problems };
   }
 }

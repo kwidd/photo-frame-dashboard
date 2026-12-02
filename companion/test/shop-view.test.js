@@ -372,3 +372,173 @@ describe('shop route', () => {
     expect(s.root.querySelector('[data-item]')).toBeNull();
   });
 });
+
+// A2: the shell's onToggle calls queue.has uncaught. A throwing queue used to let the exception
+// escape the click listener, so no refusal was shown and the screen stopped responding to taps.
+describe('a throwing queue does not freeze the shop', () => {
+  const boom = () => ({
+    list: () => [], ageMs: () => null,
+    has: () => { throw new TypeError('corrupt entry'); },
+    add: () => true, remove: () => true,
+  });
+
+  test('tapping a row says the tick could not be saved instead of throwing', async () => {
+    const s = boot(client(), boom());
+    await s.shell.go('shop');
+    const r = s.root.querySelector('[data-item="t3"]');
+    expect(() => r.click()).not.toThrow();
+    expect(s.root.querySelector('[role="alert"]').textContent).toMatch(/could not save/i);
+  });
+
+  test('the screen still responds to a second tap', async () => {
+    const s = boot(client(), boom());
+    await s.shell.go('shop');
+    s.root.querySelector('[data-item="t3"]').click();
+    expect(() => s.root.querySelector('[data-item="t4"]').click()).not.toThrow();
+    expect(s.root.querySelector('[role="alert"]').textContent).toMatch(/Laundry pods/);
+  });
+});
+
+// B1: the shop had no cache-first paint. It awaited both loads and only consulted the grocery cache
+// after a rejection, so the screen most likely to be used on a weak connection showed the previous
+// route until the network resolved.
+describe('the shop paints from cache first', () => {
+  const slowClient = (releases) => client({
+    listTasks: ({ projectId }) => new Promise((r) => { releases.push(() => r(projectId === 'p2' ? rawTasks : MEAL_TASKS)); }),
+  });
+  const remount = (s, c) => {
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    return { root, shell: mountShell(root, { cache: s.cache, queue: s.queue, createClient: () => c, today: D('2026-12-01') }) };
+  };
+
+  test('the saved list is on screen before the network resolves, labelled as refreshing', async () => {
+    const s = boot();
+    await s.shell.go('shop'); // warms the grocery and week caches
+    const releases = [];
+    const again = remount(s, slowClient(releases));
+    const p = again.shell.go('shop');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(again.root.querySelector('[data-item="t3"]')).not.toBeNull();
+    expect(again.root.querySelector('[data-refreshing]')).not.toBeNull();
+    expect(again.root.textContent).toMatch(/refreshing/i);
+    expect(again.root.textContent).not.toMatch(/could not reach/i);
+    releases.forEach((r) => r());
+    await p;
+    expect(again.root.querySelector('[data-refreshing]')).toBeNull();
+  });
+
+  test('the cache-first paint carries the day-and-meal labels from the saved week', async () => {
+    const s = boot();
+    await s.shell.go('shop');
+    const releases = [];
+    const again = remount(s, slowClient(releases));
+    const p = again.shell.go('shop');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(again.root.querySelector('[data-item="t2"] [data-label]').textContent).toBe('Sun · Harbour Prawn Rice');
+    releases.forEach((r) => r());
+    await p;
+  });
+
+  test('with nothing saved there is no cache-first paint and no refreshing notice', async () => {
+    const releases = [];
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    const cache = mem({ [TOKEN_KEY]: 'tok' });
+    const shell = mountShell(root, { cache, queue: memQueue(), createClient: () => slowClient(releases), today: D('2026-12-01') });
+    const p = shell.go('shop');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector('[data-item]')).toBeNull();
+    expect(root.querySelector('[data-refreshing]')).toBeNull();
+    releases.forEach((r) => r());
+    await p;
+  });
+});
+
+// D7: one listProjects round trip per shop visit, not two.
+test('the shop route looks the projects up once per visit', async () => {
+  let projectCalls = 0;
+  const c = client({ listProjects: async () => { projectCalls++; return [{ id: 'p1', name: 'Meals' }, { id: 'p2', name: 'Grocery List' }]; } });
+  const s = boot(c);
+  await s.shell.go('shop');
+  expect(projectCalls).toBe(1);
+  expect(s.root.querySelector('[data-item="t3"]')).not.toBeNull();
+});
+
+// A3: the unsynced count could only grow. A tick is removable only by tapping its row, but rows come
+// from Todoist, which excludes completed tasks -- so the moment the other adult checks an item off,
+// or next week's plan brings new ids, the entry is orphaned for ever and the banner counts something
+// the user cannot see or clear.
+describe('orphaned ticks are forgotten on a fresh fetch', () => {
+  const seeded = (ids) => {
+    let entries = ids.map((taskId) => ({ taskId, op: 'complete', at: 1 }));
+    return {
+      list: () => entries,
+      has: (id) => entries.some((e) => e.taskId === id),
+      add: ({ taskId, op }) => { entries = [...entries.filter((e) => e.taskId !== taskId), { taskId, op, at: Date.now() }]; return true; },
+      remove: (id) => { entries = entries.filter((e) => e.taskId !== id); return true; },
+      ageMs: (n) => (entries.length ? n - Math.min(...entries.map((e) => e.at)) : null),
+    };
+  };
+
+  test('a tick whose task is gone from the grocery project is dropped', async () => {
+    const q = seeded(['t3', 'gone-last-week', 'also-gone']);
+    const s = boot(client(), q);
+    await s.shell.go('shop');
+    expect(q.list().map((e) => e.taskId)).toEqual(['t3']);
+    expect(s.root.querySelector('[data-unsynced]').textContent).toMatch(/1 check is not synced/i);
+  });
+
+  test('a tick matching a fetched task survives', async () => {
+    const q = seeded(['t1', 't4']);
+    const s = boot(client(), q);
+    await s.shell.go('shop');
+    expect(q.list().map((e) => e.taskId).sort()).toEqual(['t1', 't4']);
+  });
+
+  test('forgetting a tick sends nothing: no client call and no fetch', async () => {
+    const calls = [];
+    const c = client();
+    const spied = {
+      listProjects: (...a) => { calls.push('projects'); return c.listProjects(...a); },
+      listTasks: (...a) => { calls.push('tasks'); return c.listTasks(...a); },
+      listSections: (...a) => { calls.push('sections'); return c.listSections(...a); },
+    };
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const s = boot(spied, seeded(['gone']));
+    await s.shell.go('shop');
+    vi.unstubAllGlobals();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(calls.filter((x) => x !== 'projects' && x !== 'tasks' && x !== 'sections')).toEqual([]);
+  });
+
+  test('the stale, offline path prunes nothing', async () => {
+    const q = seeded(['t3', 'gone-last-week']);
+    const s = boot(client(), q);
+    await s.shell.go('shop'); // warm the cache with a successful fetch...
+    q.add({ taskId: 'gone-last-week', op: 'complete' }); // ...then put the orphan back
+    const off = client({ listProjects: async () => { throw new TypeError('offline'); } });
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    const again = mountShell(root, { cache: s.cache, queue: q, createClient: () => off, today: D('2026-12-01') });
+    await again.go('shop');
+    expect(root.textContent).toMatch(/saved list/i);
+    expect(q.list().map((e) => e.taskId).sort()).toEqual(['gone-last-week', 't3']);
+  });
+
+  test('a missing grocery project prunes nothing: a rename is not an empty project', async () => {
+    const q = seeded(['t3', 'gone-last-week']);
+    const c = client({ listProjects: async () => [{ id: 'p1', name: 'Meals' }] });
+    const s = boot(c, q);
+    await s.shell.go('shop');
+    expect(q.list().map((e) => e.taskId).sort()).toEqual(['gone-last-week', 't3']);
+  });
+
+  test('a queue that throws while being pruned does not break the screen', async () => {
+    const q = { ...seeded(['gone']), remove: () => { throw new TypeError('storage gone'); } };
+    const s = boot(client(), q);
+    await expect(s.shell.go('shop')).resolves.toBeUndefined();
+    expect(s.root.querySelector('[data-item="t3"]')).not.toBeNull();
+  });
+});

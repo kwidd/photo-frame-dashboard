@@ -7,7 +7,7 @@ const NUM = '(\\d+(?:\\.\\d+)?)';
 function emptyRecipe(raw) {
   return {
     ok: false, title: null, meta: null, timing: null, makes: null, usesLeftoversFrom: null,
-    summary: null, ingredients: [], steps: [], variants: [], raw, problems: [],
+    summary: null, ingredients: [], steps: [], variants: [], closingNotes: [], raw, problems: [],
   };
 }
 
@@ -106,16 +106,42 @@ export function parseRecipe(description) {
       }
       if (!items.length) r.problems.push('STEPS block has no numbered steps');
 
-      // Variants: eater paragraphs after the last step.
+      // The tail: everything after the last step. Nothing here may be dropped -- a closing note
+      // about textures or allergens is the worst thing this app could lose -- so every line is
+      // classified. An eater keyword and a colon opens a variant paragraph; a following non-blank
+      // line continues it (a blank line closes it); anything else is a closing note the reading
+      // view renders. Closing notes are also reported, because the format does not describe them
+      // and the planner may have drifted.
+      // A hard-wrapped paragraph breaks mid-sentence, so a line continues the open paragraph only
+      // while that paragraph's last sentence is unfinished. A line after a finished sentence is a
+      // new thought, which is how "(Check textures and allergens before serving.)" stays a closing
+      // note instead of being swallowed by the variant above it.
+      const notes = [];
+      let para = null;
+      // A trailing bracket or quote may follow the full stop: "(... before serving.)".
+      const open = (p) => p !== null && !/[.!?:][)\]"'\u2019\u201d]?$/.test(p.text);
       for (const line of lines.slice(tailStart)) {
-        const m = line.trim().match(EATER);
-        if (m) r.variants.push({ eater: m[1], text: m[2].trim() });
+        const t = line.trim();
+        if (t === '') { para = null; continue; }
+        const m = t.match(EATER);
+        if (m) { para = { eater: m[1], text: m[2].trim() }; r.variants.push(para); continue; }
+        if (open(para)) { para.text = `${para.text} ${t}`.trim(); continue; }
+        para = { text: t };
+        notes.push(para);
+      }
+      r.closingNotes = notes.map((n) => n.text);
+      if (r.closingNotes.length) {
+        const n = r.closingNotes.length;
+        r.problems.push(`${n} line${n === 1 ? '' : 's'} after the steps matched no part of the format and are shown as closing notes`);
       }
       const matcher = noteMatcher([...new Set(r.variants.map((v) => v.eater))]);
       r.steps = items.map((s) => parseStep(s.n, s.text, matcher));
     }
 
-    if (iIng !== -1 && iSteps !== -1 && (!r.ingredients.length || !r.steps.length) && !r.problems.length) {
+    // Reported whatever else went wrong: an empty block is why the cooking view is unavailable, and
+    // suppressing it behind another problem is how the one problem that explains the screen goes
+    // missing.
+    if (iIng !== -1 && iSteps !== -1 && (!r.ingredients.length || !r.steps.length)) {
       r.problems.push('empty INGREDIENTS or STEPS block');
     }
     if (!r.meta) r.problems.push('no nutrition line');

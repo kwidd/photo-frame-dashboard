@@ -8,8 +8,8 @@ export function renderWeek(container, week) {
   if (week && week.unavailable) {
     // A failure is not an empty week: say what went wrong and draw no days.
     container.innerHTML = week.unavailable === 'offline'
-      ? '<p class="banner" role="alert">Could not reach Todoist and nothing is saved on this device yet.</p>'
-      : '<p class="banner" role="alert">Could not find the Meals project in Todoist.</p>';
+      ? '<p class="banner banner-error" role="alert">Could not reach Todoist and nothing is saved on this device yet.</p>'
+      : '<p class="banner banner-error" role="alert">Could not find the Meals project in Todoist.</p>';
     return;
   }
   const days = Array.isArray(week && week.days) ? week.days : [];
@@ -34,6 +34,31 @@ export function renderWeek(container, week) {
   const day = (d) => `<section class="day"><h2>${DAY.format(d.date)} <span class="day-date">${SHORT.format(d.date)}</span></h2>${
     d.meals.length ? `<ul class="meals">${d.meals.map(meal).join('')}</ul>` : '<p class="day-empty">Nothing planned</p>'}</section>`;
 
-  container.innerHTML = `${week && week.stale ? '<p class="banner" role="status">Showing the saved plan. Could not reach Todoist.</p>' : ''}${
-    any ? '' : '<p class="empty">No meals planned this week.</p>'}${shown.map(day).join('')}`;
+  const found = days.reduce((n, d) => n + d.meals.length, 0);
+
+  // Three different things, three different notices. `stale` is a failure we recovered from;
+  // `fromCache` alone is the first paint of a request that has not failed and usually will not, so
+  // it must not cry wolf.
+  const banner = week && week.stale
+    ? '<p class="banner banner-warn" data-stale role="status">Showing the saved plan. Could not reach Todoist.</p>'
+    : week && week.fromCache
+      ? '<p class="banner banner-info" data-refreshing role="status">Saved plan · refreshing…</p>'
+      : '';
+
+  // Meals that exist but sit outside the Dinner section are not an empty week. A renamed section,
+  // or a Meals project with no sections, would otherwise read as a legitimately empty week.
+  const noDinner = !any && found > 0
+    ? `<p class="banner banner-error" data-no-dinner role="alert">${found} meal${found === 1 ? '' : 's'} found, none in the ${esc(DINNER_SECTION)} section. This view shows the ${esc(DINNER_SECTION)} section only.</p>`
+    : '';
+  const empty = !any && found === 0 ? '<p class="empty">No meals planned this week.</p>' : '';
+
+  // Parser and model problems, surfaced but unobtrusive: computed on every load and otherwise
+  // rendered nowhere, which is how a drifted recipe format stays invisible.
+  const problems = Array.isArray(week && week.problems) ? week.problems : [];
+  const notes = problems.length
+    ? `<details class="problems" data-problems><summary>${problems.length} note${problems.length === 1 ? '' : 's'} about this week’s recipes</summary><ul>${
+      problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>`
+    : '';
+
+  container.innerHTML = `${banner}${noDinner}${empty}${shown.map(day).join('')}${notes}`;
 }
