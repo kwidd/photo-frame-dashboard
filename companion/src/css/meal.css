@@ -35,6 +35,6 @@
 .cook-eater { margin: 0; padding: 12px 14px; font-size: 22px; border: 1px dashed var(--cook-primary); border-radius: 8px; }
 .cook-eater strong { color: var(--cook-primary); }
 .cook-nav { display: flex; gap: 12px; margin-top: auto; }
-.cook-btn { flex: 1; min-height: 72px; font: inherit; font-size: 24px; font-weight: 700; color: #F4F2F6; background: #26242B; border: 2px solid #55525C; border-radius: var(--radius); }
+.cook-btn { flex: 1; min-height: 72px; font: inherit; font-size: 24px; font-weight: 600; color: #F4F2F6; background: #26242B; border: 2px solid #55525C; border-radius: var(--radius); }
 .cook-btn.cook-primary { flex: 2; color: var(--cook-ground); background: var(--cook-primary); border-color: var(--cook-primary); }
 .cook-btn:disabled { opacity: .35; }

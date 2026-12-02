@@ -1,4 +1,4 @@
-/* Self-hosted so type survives offline. Latin subset, woff2 only, only the weights in use. */
+/* Self-hosted so type survives offline. Latin subset, woff2 only. Weights loaded: Inter 400, 500, 600; Space Grotesk 500, 700. Any other weight is synthesised. */
 @font-face { font-family: 'Inter'; font-weight: 400; font-style: normal; font-display: swap; src: url('../../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Inter'; font-weight: 500; font-style: normal; font-display: swap; src: url('../../node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Inter'; font-weight: 600; font-style: normal; font-display: swap; src: url('../../node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2'); }
