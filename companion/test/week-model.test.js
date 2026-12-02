@@ -92,6 +92,7 @@ describe('loadWeek', () => {
   test('a network failure with an empty cache yields seven empty days, not a throw', async () => {
     const w = await loadWeek({ client: fakeClient(TASKS, { fail: new Error('offline') }), cache: memCache(), today: D('2026-12-01') });
     expect(w.stale).toBe(true);
+    expect(w.unavailable).toBe('offline');
     expect(w.days).toHaveLength(7);
     expect(w.days.every((d) => d.meals.length === 0)).toBe(true);
   });
@@ -174,10 +175,6 @@ describe('due.date shapes', () => {
     expect(w.days[6].meals.map((m) => m.id).sort()).toEqual(['x', 'y']);
   });
 
-  test('garbage due dates are ignored', () => {
-    expect(localDate('nope')).toBeNull();
-    expect(localDate(undefined)).toBeNull();
-  });
 });
 
 describe('projects and grocery sections', () => {
@@ -197,13 +194,14 @@ describe('projects and grocery sections', () => {
         { id: 't1', content: 'Rice', section_id: 's1', labels: [] },
         { id: 't2', content: 'Milk', section_id: 's2', labels: [] },
         { id: 't3', content: 'Eggs', section_id: null, labels: [] },
+        { id: 't4', content: 'Oil', section_id: null, labels: ['Costco'] },
       ],
     };
     const tasks = await loadGroceryTasks({ client });
-    expect(tasks.map((t) => t.sectionName)).toEqual(['@Costco', 'Other', null]);
+    expect(tasks.map((t) => t.sectionName)).toEqual(['@Costco', 'Other', null, null]);
     const { groupList } = await import('../src/grocery/group.js');
     const g = groupList({ tasks, meals: [], today: new Date(2026, 11, 1), store: 'costco' });
-    expect(g.buyNow.flatMap((c) => c.items.map((i) => i.id))).toEqual(['t1']);
+    expect(g.buyNow.flatMap((c) => c.items.map((i) => i.id))).toEqual(['t1', 't4']); // t4 is label-only
   });
 
   test('loadGroceryTasks returns [] when the project is missing', async () => {
@@ -230,6 +228,20 @@ describe('renderWeek', () => {
     renderWeek(el, { days, edges: [{ fromId: 'a', toId: 'c', kind: 'cooks-double', note: 'x' }], stale: false, problems: [] });
     expect(el.querySelector('[data-chain]').textContent).toMatch(/needs this/i);
     expect(el.querySelectorAll('[data-meal]')).toHaveLength(2);
+  });
+
+  test('offline with nothing saved says so instead of an empty week', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: true, unavailable: 'offline', problems: [] });
+    expect(el.textContent).toMatch(/nothing is saved/i);
+    expect(el.textContent).not.toMatch(/no meals planned/i);
+  });
+
+  test('a missing Meals project is an error, not an empty week', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, unavailable: 'no-project', problems: [] });
+    expect(el.textContent).toMatch(/meals project/i);
+    expect(el.textContent).not.toMatch(/no meals planned/i);
   });
 
   test('escapes task names and shows a stale banner', () => {

@@ -5,6 +5,13 @@ const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
 const SHORT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
 export function renderWeek(container, week) {
+  if (week && week.unavailable) {
+    // A failure is not an empty week: say what went wrong and draw no days.
+    container.innerHTML = week.unavailable === 'offline'
+      ? '<p class="banner" role="alert">Could not reach Todoist and nothing is saved on this device yet.</p>'
+      : '<p class="banner" role="alert">Could not find the Meals project in Todoist.</p>';
+    return;
+  }
   const days = Array.isArray(week && week.days) ? week.days : [];
   const edges = Array.isArray(week && week.edges) ? week.edges : [];
   const byId = new Map(days.flatMap((d) => d.meals).map((m) => [m.id, m]));

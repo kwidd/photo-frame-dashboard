@@ -20,6 +20,8 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   const view = root.querySelector('main');
   const tabs = root.querySelector('nav');
   let seq = 0;
+  let setupShown = false; // setup form is on screen; re-rendering it would wipe what the user typed
+  let rejectedToken = null; // the token Todoist refused; do not refetch with it until it changes
 
   const drawTabs = (route) => {
     const active = route.startsWith('meal/') ? 'cook' : route;
@@ -31,20 +33,31 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
 
   function showSetup(message) {
     tabs.innerHTML = '';
+    setupShown = true;
     renderSetup(view, {
       message,
-      onSubmit: (token) => { cache.write(TOKEN_KEY, token); go('week'); },
+      onSubmit: (token) => {
+        if (!cache.write(TOKEN_KEY, token)) {
+          showSetup('Could not save the token: browser storage is unavailable (a private window or blocked site data). Try a normal window.');
+          return;
+        }
+        rejectedToken = null;
+        go('week');
+      },
     });
   }
 
   async function go(requested) {
-    const mine = ++seq;
-    let route = normaliseRoute(requested);
     const stored = cache.read(TOKEN_KEY);
     const token = stored && typeof stored.value === 'string' && stored.value ? stored.value : null;
+    // A foreground return must not rebuild the setup form while the user is mid-paste.
+    if (setupShown && (!token || token === rejectedToken)) return;
+    const mine = ++seq;
+    let route = normaliseRoute(requested);
     if (!token) route = 'setup';
     onRoute(route);
     if (route === 'setup') { showSetup(''); return; }
+    setupShown = false;
     drawTabs(route);
     if (route === 'week') {
       const client = createClient({ token });
@@ -52,13 +65,22 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       try {
         paint(await loadWeek({ client, cache, today: today || new Date(), onCached: paint }));
       } catch (err) {
-        if (!(err instanceof TodoistAuthError) || mine !== seq) throw err;
-        // The token is deliberately kept: a transient 401 must not destroy a token that is hard to retype.
-        onRoute('setup');
-        showSetup('Todoist rejected the saved token. Please sign in again.');
+        if (mine !== seq) return;
+        if (err instanceof TodoistAuthError) {
+          // The token is deliberately kept: a transient 401 must not destroy a token that is hard to retype.
+          rejectedToken = token;
+          onRoute('setup');
+          showSetup('Todoist rejected the saved token. Please sign in again.');
+        } else {
+          view.innerHTML = '<p class="banner" role="alert">Something went wrong loading the week.</p><button type="button" data-retry>Try again</button>';
+          view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
+        }
       }
     } else {
-      view.innerHTML = `<p class="placeholder">${route} view is not built yet.</p>`;
+      const p = document.createElement('p');
+      p.className = 'placeholder';
+      p.textContent = `${route} view is not built yet.`; // route is user-controlled; never innerHTML
+      view.replaceChildren(p);
     }
   }
 

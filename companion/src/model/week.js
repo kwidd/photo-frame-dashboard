@@ -53,13 +53,13 @@ export async function loadWeek({ client, cache, today = new Date(), onCached } =
   const cached = cache.read(WEEK_CACHE_KEY);
   const cachedTasks = cached && Array.isArray(cached.value) ? cached.value : null;
   if (cachedTasks && onCached) {
-    try { onCached({ ...build(cachedTasks, today, []), stale: true, problems: [] }); } catch { /* a view error must not stop the refresh */ }
+    try { onCached({ ...build(cachedTasks, today, []), stale: true, unavailable: null, problems: [] }); } catch { /* a view error must not stop the refresh */ }
   }
   try {
     const { meals } = await findProjects(client);
     if (!meals) {
       problems.push(`No Todoist project named "${MEALS_PROJECT}" was found.`);
-      return { ...build([], today, problems), stale: false, problems };
+      return { ...build([], today, problems), stale: false, unavailable: 'no-project', problems };
     }
     const [all, sections] = await Promise.all([
       client.listTasks({ projectId: meals.id }),
@@ -71,9 +71,9 @@ export async function loadWeek({ client, cache, today = new Date(), onCached } =
       .map((t) => ({ ...t, sectionName: names.get(t.section_id) ?? null }));
     const raw = tasks.map(slim);
     cache.write(WEEK_CACHE_KEY, raw);
-    return { ...build(raw, today, problems), stale: false, problems };
+    return { ...build(raw, today, problems), stale: false, unavailable: null, problems };
   } catch (err) {
     if (err instanceof TodoistAuthError) throw err;
-    return { ...build(cachedTasks || [], today, problems), stale: true, problems };
+    return { ...build(cachedTasks || [], today, problems), stale: true, unavailable: cachedTasks ? null : 'offline', problems };
   }
 }
