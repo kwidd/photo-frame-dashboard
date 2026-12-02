@@ -13,7 +13,7 @@ export function list() {
 
 export function add({ taskId, op }) {
   const rest = list().filter((e) => e.taskId !== taskId);
-  write(KEY, [...rest, { taskId, op, at: Date.now() }]);
+  return write(KEY, [...rest, { taskId, op, at: Date.now() }]);
 }
 
 export function has(taskId) {
@@ -21,7 +21,7 @@ export function has(taskId) {
 }
 
 export function remove(taskId) {
-  write(KEY, list().filter((e) => e.taskId !== taskId));
+  return write(KEY, list().filter((e) => e.taskId !== taskId));
 }
 
 // Age of the oldest entry, so the UI can say how long unsynced checks have been sitting here.

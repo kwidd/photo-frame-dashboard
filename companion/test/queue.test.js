@@ -1,7 +1,12 @@
-import { test, expect, beforeEach } from 'vitest';
+import { test, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as queue from '../src/store/queue.js';
 
 beforeEach(() => localStorage.clear());
+afterEach(() => vi.restoreAllMocks());
+
+const refuseWrites = () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+  throw new DOMException('full', 'QuotaExceededError');
+});
 
 test('adding then listing returns the op with a timestamp', () => {
   queue.add({ taskId: 't1', op: 'check' });
@@ -45,4 +50,22 @@ test('an evicted queue reads as empty rather than throwing', () => {
   expect(queue.list()).toEqual([]);
   expect(queue.has('t1')).toBe(false);
   expect(queue.ageMs(Date.now())).toBeNull();
+});
+
+test('add and remove return true when storage accepts the write', () => {
+  expect(queue.add({ taskId: 't1', op: 'check' })).toBe(true);
+  expect(queue.remove('t1')).toBe(true);
+});
+
+test('add returns false, does not throw, and stores nothing when storage refuses', () => {
+  refuseWrites();
+  expect(queue.add({ taskId: 't1', op: 'check' })).toBe(false);
+  expect(queue.list()).toEqual([]);
+});
+
+test('remove returns false and the entry survives when storage refuses', () => {
+  queue.add({ taskId: 't1', op: 'check' });
+  refuseWrites();
+  expect(queue.remove('t1')).toBe(false);
+  expect(queue.has('t1')).toBe(true);
 });
