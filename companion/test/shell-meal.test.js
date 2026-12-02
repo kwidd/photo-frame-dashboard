@@ -52,6 +52,12 @@ describe('meal route', () => {
     expect(s.root.querySelector('h1')).toBeNull();
   });
 
+  test('a malformed percent-escape in the hash does not throw', async () => {
+    const s = boot();
+    await expect(s.shell.go('#/meal/%E0%A4%A')).resolves.toBeUndefined();
+    expect(s.root.textContent).toMatch(/not in this week/i);
+  });
+
   test('ticking never writes to the cache', async () => {
     const s = boot();
     await s.shell.go('meal/t1');

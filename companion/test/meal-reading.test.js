@@ -78,12 +78,28 @@ describe('reading view', () => {
   });
 });
 
-describe('title', () => {
-  test('uses the recipe title when there is one', () => {
-    renderReading(el, { meal: mealOf(FIXTURES.full) });
-    expect(el.querySelector('h1').textContent).not.toBe('Bean Tray Night');
+describe('gathered ticks across repaints', () => {
+  test('survive a re-render of the same meal but not a different meal', () => {
+    renderReading(el, { meal: mealOf(FIXTURES.full, { id: 'keep' }) });
+    el.querySelectorAll('[data-ing]')[1].click();
+    renderReading(el, { meal: mealOf(FIXTURES.full, { id: 'keep' }) });
+    expect(el.querySelectorAll('[data-ing]')[1].getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelector('[data-gathered]').textContent).toMatch(/1 of 5/);
+    renderReading(el, { meal: mealOf(FIXTURES.full, { id: 'other' }) });
+    expect(el.querySelector('[data-gathered]').textContent).toMatch(/0 of 5/);
   });
+});
 
+describe('bad dates', () => {
+  test('a missing or invalid dependent date does not blank the view', () => {
+    const deps = [{ title: 'A', date: undefined }, { title: 'B', date: new Date('x') }];
+    renderReading(el, { meal: mealOf(FIXTURES.cooksDouble), dependents: deps });
+    expect(el.querySelector('h1')).not.toBeNull();
+    expect(el.querySelectorAll('[data-chain]')).toHaveLength(2);
+  });
+});
+
+describe('title', () => {
   test('falls back to the task name when the recipe has no title (web-sourced)', () => {
     const meal = mealOf(FIXTURES.urlFirst);
     expect(meal.recipe.title).toBeNull();

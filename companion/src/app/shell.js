@@ -62,7 +62,8 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     drawTabs(route);
     if (route === 'week' || route.startsWith('meal/')) {
       const client = createClient({ token });
-      const mealId = route.startsWith('meal/') ? decodeURIComponent(route.slice(5)) : null;
+      let mealId = route.startsWith('meal/') ? route.slice(5) : null;
+      try { if (mealId !== null) mealId = decodeURIComponent(mealId); } catch { /* hand-typed or stale hash: keep the raw id, it will not match a meal */ }
       const draw = (w) => (mealId === null ? renderWeek(view, w) : drawMeal(w, mealId));
       const paint = (w) => { if (mine === seq) draw(w); };
       try {

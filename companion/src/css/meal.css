@@ -5,7 +5,7 @@
 .facts, .makes { margin: 4px 0; color: var(--ink-2); font-family: var(--font-display); }
 .summary { margin: 10px 0; }
 .chain { margin: 4px 0; color: var(--primary); }
-.start { display: block; width: 100%; min-height: var(--tap); margin: 16px 0 0; font: inherit; font-weight: 600; border: 0; border-radius: var(--radius); background: var(--primary); color: #fff; }
+.start { display: block; width: 100%; min-height: var(--tap); margin: 16px 0 0; font: inherit; font-weight: 600; border: 0; border-radius: var(--radius); background: var(--primary); color: var(--on-primary); }
 .gathered { font-family: var(--font-ui); font-size: .85rem; font-weight: 400; color: var(--ink-2); }
 .ings, .steps { list-style: none; margin: 0; padding: 0; }
 .ing { display: flex; width: 100%; align-items: center; gap: 12px; min-height: var(--tap); padding: 8px 12px; margin-bottom: 6px; font: inherit; text-align: left; color: var(--ink); background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); }
@@ -17,8 +17,8 @@
 .ing-qty { color: var(--ink-2); white-space: nowrap; }
 .step { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
 .step p { margin: 0 0 6px; }
-.step-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; }
-.eater-note { color: var(--deferred); font-size: .95rem; }
+.step-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; }
+.eater-note { color: var(--eater-note); font-size: .95rem; }
 .variant { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 8px; }
 .variant p { margin: 4px 0 0; }
 .raw { white-space: pre-wrap; word-break: break-word; font: inherit; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px 14px; }

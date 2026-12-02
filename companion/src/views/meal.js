@@ -2,6 +2,10 @@
 // gathered. All recipe and task text came from Todoist and is escaped. Task 10 adds renderStep beside this.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
+const dayName = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? ` on ${DAY.format(d)}` : '');
+// Ticks are view state, kept per meal so a repaint (cached then fresh, or a return to the app) does not
+// blank them. They are never written to the cache or the queue.
+const gathered = new Map();
 const URLISH = /^\s*https?:\/\//i;
 
 // A web-sourced recipe has no title (its first line is a URL): use the Todoist task name instead.
@@ -32,7 +36,7 @@ export function renderReading(container, { meal, dependents = [], onStartCooking
   }
 
   const notes = (dependents || [])
-    .map((d) => `<p class="chain" data-chain>${esc(d.title)} on ${DAY.format(d.date)} needs this</p>`).join('');
+    .map((d) => `<p class="chain" data-chain>${esc(d.title)}${dayName(d.date)} needs this</p>`).join('');
   const ings = recipe.ingredients.map((i, k) => `<li><button type="button" class="ing" data-ing="${k}" aria-pressed="false"><span class="tick" aria-hidden="true"></span><span class="ing-name">${esc(i.name)}</span>${i.qty ? `<span class="ing-qty">${esc(i.qty)}</span>` : ''}</button></li>`).join('');
   const steps = recipe.steps.map((s) => `<li class="step" data-step="${s.n}"><span class="step-n" aria-hidden="true">${s.n}</span><div><p>${esc(s.text)}</p>${
     s.eaterNotes.map((e) => `<p class="eater-note"><strong>${esc(e.eater)}</strong> ${esc(e.text)}</p>`).join('')}</div></li>`).join('');
@@ -49,12 +53,22 @@ export function renderReading(container, { meal, dependents = [], onStartCooking
 
   // Gathered ticks are view state only: not groceries, never queued or cached.
   const total = recipe.ingredients.length;
+  const key = meal && meal.id != null ? String(meal.id) : null;
+  const set = key !== null && gathered.has(key) ? gathered.get(key) : new Set();
+  if (key !== null) gathered.set(key, set);
   const counter = container.querySelector('[data-gathered]');
   const count = () => { counter.textContent = `${container.querySelectorAll('[data-ing][aria-pressed="true"]').length} of ${total} gathered`; };
+  const buttons = container.querySelectorAll('[data-ing]');
+  buttons.forEach((b, k) => { if (set.has(k)) b.setAttribute('aria-pressed', 'true'); });
   count();
-  for (const b of container.querySelectorAll('[data-ing]')) {
-    b.addEventListener('click', () => { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); count(); });
-  }
+  buttons.forEach((b, k) => {
+    b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) set.add(k); else set.delete(k);
+      count();
+    });
+  });
   const startBtn = container.querySelector('[data-start]');
   if (startBtn) startBtn.addEventListener('click', () => onStartCooking());
 }
