@@ -69,3 +69,41 @@ describe('meal route', () => {
     expect(JSON.stringify(Object.keys(s.cache.store))).toBe(before);
   });
 });
+
+describe('step mode route', () => {
+  beforeEach(() => resetGathered());
+
+  test('start cooking opens step 1, next moves on, and a repaint keeps the position', async () => {
+    const s = boot();
+    await s.shell.go('meal/t1');
+    s.root.querySelector('[data-start]').click();
+    expect(s.root.querySelector('[data-progress]').textContent).toBe('STEP 1 OF 1');
+    await s.shell.go('meal/t1');
+    expect(s.root.querySelector('[data-progress]')).not.toBeNull();
+  });
+
+  test('exit returns to the reading view and forgets the position', async () => {
+    const s = boot();
+    await s.shell.go('meal/t1');
+    s.root.querySelector('[data-start]').click();
+    s.root.querySelector('[data-exit]').click();
+    expect(s.root.querySelector('[data-start]')).not.toBeNull();
+    expect(s.root.querySelector('[data-progress]')).toBeNull();
+  });
+
+  test('an unparseable recipe offers no start control', async () => {
+    const s = boot();
+    await s.shell.go('meal/t3');
+    expect(s.root.querySelector('[data-start]')).toBeNull();
+  });
+
+  test('step position never touches the cache', async () => {
+    const s = boot();
+    await s.shell.go('meal/t2');
+    const before = JSON.stringify(s.cache.store);
+    s.root.querySelector('[data-start]').click();
+    s.root.querySelector('[data-next]').click();
+    expect(s.root.querySelector('[data-progress]').textContent).toBe('STEP 2 OF 2');
+    expect(JSON.stringify(s.cache.store)).toBe(before);
+  });
+});

@@ -3,7 +3,7 @@ import * as defaultCache from '../store/cache.js';
 import { createClient as defaultCreateClient, TodoistAuthError } from '../todoist/client.js';
 import { loadWeek } from '../model/week.js';
 import { renderWeek } from '../views/week.js';
-import { renderReading } from '../views/meal.js';
+import { renderReading, renderStep } from '../views/meal.js';
 import { renderSetup } from './setup.js';
 
 export const TOKEN_KEY = 'token';
@@ -22,6 +22,9 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   const tabs = root.querySelector('nav');
   let seq = 0;
   let setupShown = false; // setup form is on screen; re-rendering it would wipe what the user typed
+  // Step position per meal id, for this mount only: view state, never cached or queued. A repaint (cached
+  // then fresh) keeps the cook where they were.
+  const cooking = new Map();
   let rejectedToken = null; // the token Todoist refused; do not refetch with it until it changes
 
   const drawTabs = (route) => {
@@ -103,7 +106,19 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     }
     const byId = new Map(all.map((m) => [m.id, m]));
     const dependents = (week.edges || []).filter((e) => e.fromId === id).map((e) => byId.get(e.toId)).filter(Boolean);
-    renderReading(view, { meal, dependents });
+    const show = () => {
+      if (!cooking.has(id)) {
+        renderReading(view, { meal, dependents, onStartCooking: () => { cooking.set(id, 0); show(); } });
+        return;
+      }
+      renderStep(view, {
+        meal,
+        index: cooking.get(id),
+        onIndex: (i) => { cooking.set(id, i); show(); },
+        onExit: () => { cooking.delete(id); show(); },
+      });
+    };
+    show();
   }
 
   return { go };

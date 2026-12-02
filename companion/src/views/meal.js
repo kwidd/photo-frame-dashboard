@@ -1,5 +1,6 @@
 // Meal reading view: the whole recipe on one scrollable page, with ingredients to tick off as they are
-// gathered. All recipe and task text came from Todoist and is escaped. Task 10 adds renderStep beside this.
+// gathered; and the cooking step mode, one step at a time. All recipe and task text came from Todoist and is escaped.
+import { normaliseItemName } from '../grocery/provenance.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
 const dayName = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? ` on ${DAY.format(d)}` : '');
@@ -73,4 +74,51 @@ export function renderReading(container, { meal, dependents = [], onStartCooking
   });
   const startBtn = container.querySelector('[data-start]');
   if (startBtn) startBtn.addEventListener('click', () => onStartCooking());
+}
+
+// ---- Cooking step mode -------------------------------------------------------------------------
+
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const hasPhrase = (text, phrase) => new RegExp(`(^|[^a-z0-9])${escRe(phrase)}s?(?![a-z0-9])`).test(text);
+
+// An ingredient is needed by a step when the step text names it. Names carry descriptors ("Flat beans,
+// trimmed") that a step never repeats, so match the name before its first comma, then its last word
+// (the noun: "Pearl couscous" -> "couscous"). normaliseItemName is the shared normaliser.
+function needsOf(recipe, stepText) {
+  const text = stepText.toLowerCase();
+  return recipe.ingredients.filter((i) => {
+    const head = normaliseItemName(i.name).split(',')[0].trim();
+    if (!head) return false;
+    const noun = head.split(/[\s-]+/).pop();
+    return hasPhrase(text, head) || (noun.length >= 3 && hasPhrase(text, noun));
+  });
+}
+
+// Step mode shows one step. `index` is clamped, so a stale or hand-typed position cannot crash it.
+export function renderStep(container, { meal, index, onIndex, onExit } = {}) {
+  const recipe = (meal && meal.recipe) || { ok: false };
+  const exit = () => { if (typeof onExit === 'function') onExit(); };
+  if (!recipe.ok || !recipe.steps.length) {
+    container.innerHTML = '<article class="cook"><p class="cook-text">This recipe has no steps to cook through.</p><button type="button" class="cook-exit" data-exit>Exit</button></article>';
+    container.querySelector('[data-exit]').addEventListener('click', exit);
+    return;
+  }
+  const last = recipe.steps.length - 1;
+  const at = Number.isFinite(index) ? Math.min(Math.max(Math.trunc(index), 0), last) : 0;
+  const step = recipe.steps[at];
+  const needs = needsOf(recipe, step.text).map((i) => `<li class="cook-need" data-need><span>${esc(i.name)}</span>${i.qty ? `<span class="cook-qty">${esc(i.qty)}</span>` : ''}</li>`).join('');
+  const notes = step.eaterNotes.length ? step.eaterNotes : recipe.variants;
+  const eater = notes.map((e) => `<p class="cook-eater" data-eater><strong>${esc(e.eater)}</strong> ${esc(e.text)}</p>`).join('');
+  const isLast = at === last;
+
+  container.innerHTML = `<article class="cook" aria-label="Cooking ${esc(mealTitle(meal))}">
+    <header class="cook-head"><p class="cook-progress" data-progress aria-live="polite">STEP ${at + 1} OF ${last + 1}</p><button type="button" class="cook-exit" data-exit>Exit</button></header>
+    <p class="cook-text" data-text>${esc(step.text)}</p>${needs ? `<ul class="cook-needs">${needs}</ul>` : ''}${eater}
+    <footer class="cook-nav"><button type="button" class="cook-btn" data-back${at === 0 ? ' disabled' : ''}>Back</button><button type="button" class="cook-btn cook-primary" data-next>${isLast ? 'Done' : 'Next'}</button></footer></article>`;
+
+  container.querySelector('[data-exit]').addEventListener('click', exit);
+  container.querySelector('[data-back]').addEventListener('click', () => { if (at > 0 && typeof onIndex === 'function') onIndex(at - 1); });
+  container.querySelector('[data-next]').addEventListener('click', () => {
+    if (isLast) exit(); else if (typeof onIndex === 'function') onIndex(at + 1);
+  });
 }
