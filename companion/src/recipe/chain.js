@@ -50,6 +50,34 @@ function nearestBy(meals, from, dir, accept) {
   return best && best.meal;
 }
 
+// Connectives and recipe boilerplate that say nothing about which dish a chain line names.
+const STOPWORDS = new Set([
+  'the', 'and', 'with', 'for', 'from', 'leftovers', 'leftover', 'remix', 'dinners', 'dinner', 'adult',
+  'adults', 'tonight', 'tomorrow', 'portion', 'portions', 'two', 'one', 'makes', 'uses',
+  'extra', 'plus', 'into', 'over', 'your', 'our', 'that', 'this', 'are', 'will',
+  ...DAYS,
+]);
+const MIN_SHARED_WORDS = 2;
+
+const words = (s) => new Set((norm(s).match(/[a-z]{3,}/g) || []).filter((w) => !STOPWORDS.has(w)));
+
+// Third fallback: the candidate in the right direction sharing the most significant words with the
+// chain line, accepted only with at least MIN_SHARED_WORDS and strictly more than the runner-up.
+function byOverlap(meals, from, target, dir) {
+  const want = words(target);
+  if (want.size === 0) return null;
+  let best = null;
+  let second = 0;
+  for (const m of meals) {
+    if (m === from || (time(m) - time(from)) * dir <= 0) continue;
+    let score = 0;
+    for (const w of words(m.title)) if (want.has(w)) score++;
+    if (!best || score > best.score) { if (best) second = best.score; best = { meal: m, score }; }
+    else if (score > second) second = score;
+  }
+  return best && best.score >= MIN_SHARED_WORDS && best.score > second ? best.meal : null;
+}
+
 // Day reference first (the real Makes line is prose naming a day), bidirectional title
 // containment as the fallback (the real Uses line carries the source dish's long title).
 function nearest(meals, from, target, dir) {
@@ -57,7 +85,7 @@ function nearest(meals, from, target, dir) {
     const hit = nearestBy(meals, from, dir, (m) => onRef(m, ref));
     if (hit) return hit;
   }
-  return nearestBy(meals, from, dir, (m) => matches(target, m.title));
+  return nearestBy(meals, from, dir, (m) => matches(target, m.title)) || byOverlap(meals, from, target, dir);
 }
 
 function dayName(meal) {

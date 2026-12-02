@@ -115,6 +115,42 @@ describe('chainEdges: real sentence shapes', () => {
   });
 });
 
+describe('chainEdges: word-overlap fallback', () => {
+  test('a Uses line sharing several words with an earlier title, without containing it, matches', () => {
+    const meals = [
+      meal('q1', 'Smoky paprika pork', '2026-12-04T12:00:00', recipe()),
+      meal('q2', 'Green salad', '2026-12-03T12:00:00', recipe()),
+      meal('q3', 'Pork wraps', '2026-12-05T12:00:00', recipe({ usesLeftoversFrom: 'Paprika-rubbed Pork Shoulder with Smoky Slaw' })),
+    ];
+    expect(chainEdges(meals)).toEqual([{ fromId: 'q1', toId: 'q3', kind: 'remix', note: expect.any(String) }]);
+  });
+
+  test('a single shared word is not enough', () => {
+    const meals = [
+      meal('s1', 'Pork chops', '2026-12-02T12:00:00', recipe()),
+      meal('s2', 'Wraps', '2026-12-05T12:00:00', recipe({ usesLeftoversFrom: 'Braised Beef Cheeks with Creamy Polenta and Pork Crackling' })),
+    ];
+    expect(chainEdges(meals)).toEqual([]);
+  });
+
+  test('a tie between candidates yields no edge', () => {
+    const meals = [
+      meal('t1', 'Smoky paprika pork', '2026-12-02T12:00:00', recipe()),
+      meal('t2', 'Smoky paprika beef', '2026-12-03T12:00:00', recipe()),
+      meal('t3', 'Wraps', '2026-12-05T12:00:00', recipe({ usesLeftoversFrom: 'Smoky Paprika Roast with Slaw' })),
+    ];
+    expect(chainEdges(meals)).toEqual([]);
+  });
+
+  test('a later meal is never matched by a Uses line', () => {
+    const meals = [
+      meal('l1', 'Wraps', '2026-12-02T12:00:00', recipe({ usesLeftoversFrom: 'Smoky Paprika Pork Shoulder' })),
+      meal('l2', 'Smoky paprika pork', '2026-12-05T12:00:00', recipe()),
+    ];
+    expect(chainEdges(meals)).toEqual([]);
+  });
+});
+
 describe('brokenBy', () => {
   test('removing the source night reports the dependent edge as broken', () => {
     expect(brokenBy(MEALS, 'm1', 'removed').map((e) => e.toId)).toEqual(['m3']);
