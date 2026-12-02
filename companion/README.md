@@ -44,9 +44,11 @@ The app resolves everything **by name**, so no ids live in this repository:
 | A section of `Meals` | `Dinner` | The week view shows this section only. Tasks in other sections stay loaded but are not drawn. |
 | A project | `Grocery List` | One task per item. A section or label naming a store becomes the store filter. |
 
-Rename any of those three and the app says so on screen rather than rendering an empty
-week or an empty list — "could not reach Todoist" and "there is nothing planned" are
-never allowed to look the same.
+Rename `Meals` or `Grocery List` and the app says on screen that it could not find the
+project, rather than rendering an empty week or an empty list (and the saved grocery list
+is left alone). Rename `Dinner` and, as long as the project has meals in other sections,
+the week says none were found in that section. "Could not reach Todoist" and "there is
+nothing planned" are never allowed to look the same.
 
 Recipe descriptions are expected in a specific plain-text shape (a title line, a
 nutrition line, timing, an `INGREDIENTS` block of `• name — quantity` lines, a numbered

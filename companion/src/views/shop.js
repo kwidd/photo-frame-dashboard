@@ -24,9 +24,10 @@ function pendingCount(queue) {
 // onToggle(id) must record the tick and return true if it was persisted, false if storage refused.
 // `state` is view state the caller keeps for the life of the screen: it holds the last refused write so the
 // notice survives redraws (a filter change, another tick) until a write succeeds. `mealsMissing` says the week
-// failed to load, so day tags are unavailable.
-export function renderShop(container, { list, queue, store = 'all', stale = false, fromCache = false, mealsMissing = false, state = {}, onToggle, onStoreChange } = {}) {
-  draw(container, { list, queue, store, stale, fromCache, mealsMissing, state, onToggle, onStoreChange });
+// failed to load, so day tags are unavailable. `groceryMissing` says the Grocery List project was not found,
+// which is not the same as an empty list.
+export function renderShop(container, { list, queue, store = 'all', stale = false, fromCache = false, mealsMissing = false, groceryMissing = false, state = {}, onToggle, onStoreChange } = {}) {
+  draw(container, { list, queue, store, stale, fromCache, mealsMissing, groceryMissing, state, onToggle, onStoreChange });
 }
 
 function draw(container, opts) {
@@ -47,7 +48,7 @@ function draw(container, opts) {
   const later = buyLater.length
     ? `<section class="shop-later" data-later><h2>Buy closer to the day</h2><p class="shop-later-note">Fresh items for later in the week. Pick them up nearer the day.</p><ul class="shop-list">${buyLater.map(row).join('')}</ul></section>`
     : '';
-  const empty = !buyNow.length && !buyLater.length ? '<p class="empty" data-empty>Nothing left to buy.</p>' : '';
+  const empty = !opts.groceryMissing && !buyNow.length && !buyLater.length ? '<p class="empty" data-empty>Nothing left to buy.</p>' : '';
   const filters = FILTERS.map(([id, name]) => `<button type="button" class="shop-filter" data-filter="${id}" aria-pressed="${store === id}">${name}</button>`).join('');
 
   const n = pendingCount(queue);
@@ -65,7 +66,7 @@ function draw(container, opts) {
 
   container.innerHTML = `<div class="shop"><div class="shop-filters" role="group" aria-label="Store">${filters}</div>${age}${
     opts.mealsMissing ? '<p class="banner banner-warn" data-no-tags role="status">This week\u2019s meals could not be loaded, so day tags are unavailable. Fresh items are listed under buy now.</p>' : ''}${
-    unsynced}${notice ? `<p class="banner banner-error" role="alert">${notice}</p>` : ''}${empty}${cats}${later}</div>`;
+    unsynced}${opts.groceryMissing ? '<p class="banner banner-error" data-no-grocery role="alert">The Grocery List project could not be found in Todoist, so the list cannot be shown. This does not mean there is nothing to buy.</p>' : ''}${notice ? `<p class="banner banner-error" role="alert">${notice}</p>` : ''}${empty}${cats}${later}</div>`;
 
   container.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
     if (typeof onStoreChange === 'function') onStoreChange(b.dataset.filter);

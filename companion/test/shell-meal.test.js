@@ -52,7 +52,8 @@ describe('meal route', () => {
     await new Promise((r) => setTimeout(r, 0));
     releases.forEach((r) => r());
     await Promise.all([first, second]);
-    expect(s.root.querySelector('[data-empty]')).not.toBeNull();
+    // This client has no Grocery List project, so the shop paints its not-found notice: the marker that the shop (not the stale meal) is on screen.
+    expect(s.root.querySelector('[data-no-grocery]')).not.toBeNull();
     expect(s.root.querySelector('h1')).toBeNull();
   });
 

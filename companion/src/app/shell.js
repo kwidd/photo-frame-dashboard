@@ -154,6 +154,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     let fromCache = false;
     let meals = [];
     let mealsMissing = false;
+    let groceryMissing = false;
     // One project lookup for both loaders: this screen used to spend two paginated listProjects
     // round trips per visit, on the connection least able to afford them.
     const projects = findProjects(client);
@@ -172,10 +173,17 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
         weekLoad.then((w) => { meals = w.days.flatMap((d) => d.meals); mealsMissing = !!w.unavailable; noteTonight(w); return w; }),
         loadGroceryTasks({ client, projects }),
       ]);
-      tasks = fresh.map(slimTask);
       fromCache = false;
-      cache.write(GROCERY_CACHE_KEY, tasks); // a refused write only costs the offline fallback
-      forgetOrphanedTicks(tasks, (await projects).grocery);
+      if (fresh === null) {
+        // The project was not found: say so, and leave the saved list alone. A renamed project is
+        // not an empty one, and writing [] here would destroy the offline list.
+        groceryMissing = true;
+        tasks = [];
+      } else {
+        tasks = fresh.map(slimTask);
+        cache.write(GROCERY_CACHE_KEY, tasks); // a refused write only costs the offline fallback
+        forgetOrphanedTicks(tasks, (await projects).grocery);
+      }
     } catch (err) {
       if (mine !== seq) return;
       if (err instanceof TodoistAuthError) {
@@ -201,7 +209,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     function paintShop() {
       renderShop(view, {
         list: groupList({ tasks, meals, today: when, store: shopStore }),
-        queue, store: shopStore, stale, fromCache, mealsMissing, state: shopState,
+        queue, store: shopStore, stale, fromCache, mealsMissing, groceryMissing, state: shopState,
       // Defensive: this runs inside a click listener, so a throw here escapes the listener, leaves
       // no refusal on screen and makes the shop stop responding to taps. A failure returns false,
       // which renderShop says out loud.

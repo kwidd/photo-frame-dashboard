@@ -12,12 +12,13 @@ export async function findProjects(client) {
 }
 
 // Grocery tasks with `sectionName` joined on, because groupList decides an item's store from the
-// section name and Todoist tasks only carry section_id. [] when the project does not exist.
+// section name and Todoist tasks only carry section_id. null (NOT []) when the project does not exist:
+// a missing or renamed project is not an empty one, and callers must be able to tell them apart.
 // `projects` is an already-resolved (or in-flight) findProjects lookup, shared with loadWeek so one
 // visit costs one listProjects round trip.
 export async function loadGroceryTasks({ client, projects } = {}) {
   const { grocery } = await (projects ?? findProjects(client));
-  if (!grocery) return [];
+  if (!grocery) return null;
   const [tasks, sections] = await Promise.all([
     client.listTasks({ projectId: grocery.id }),
     client.listSections({ projectId: grocery.id }),

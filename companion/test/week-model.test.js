@@ -210,8 +210,8 @@ describe('projects and grocery sections', () => {
     expect(g.buyNow.flatMap((c) => c.items.map((i) => i.id))).toEqual(['t1', 't4']); // t4 is label-only
   });
 
-  test('loadGroceryTasks returns [] when the project is missing', async () => {
-    expect(await loadGroceryTasks({ client: { listProjects: async () => [] } })).toEqual([]);
+  test('loadGroceryTasks returns null (not []) when the project is missing', async () => {
+    expect(await loadGroceryTasks({ client: { listProjects: async () => [] } })).toBeNull();
   });
 });
 

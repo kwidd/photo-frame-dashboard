@@ -53,9 +53,47 @@ describe('shell routing', () => {
   });
 
   test('the shop route renders the grocery view (Task 11 replaced the placeholder)', async () => {
-    const s = setup();
+    const s = setup({ client: { ...okClient, listProjects: async () => [{ id: 'p1', name: 'Meals' }, { id: 'p2', name: 'Grocery List' }] } });
     await s.shell.go('shop');
     expect(s.root.querySelector('[data-category], [data-empty]')).not.toBeNull();
+  });
+
+  describe('the grocery project', () => {
+    const SAVED = [{ id: 't1', content: 'Oats', description: '', labels: [], sectionName: null }];
+    const withGrocery = (grocery, tasks = []) => ({
+      listProjects: async () => [{ id: 'p1', name: 'Meals' }, ...(grocery ? [{ id: 'p2', name: grocery }] : [])],
+      listTasks: async ({ projectId }) => (projectId === 'p2' ? tasks : []),
+      listSections: async () => [],
+    });
+    const shopWith = async (client) => {
+      const s = setup({ client });
+      s.cache.store.grocery = SAVED;
+      await s.shell.go('shop');
+      return s;
+    };
+
+    test('a missing or renamed project says so, shows no empty state, and leaves the saved list alone', async () => {
+      const s = await shopWith(withGrocery('Groceries'));
+      expect(s.root.querySelector('[data-no-grocery]').textContent).toMatch(/Grocery List project could not be found/);
+      expect(s.root.querySelector('[data-empty]')).toBeNull();
+      expect(s.root.textContent).not.toMatch(/nothing left to buy/i);
+      expect(s.cache.store.grocery).toBe(SAVED);
+    });
+
+    test('a genuinely empty project still shows the empty state, and caches the empty list', async () => {
+      const s = await shopWith(withGrocery('Grocery List'));
+      expect(s.root.querySelector('[data-empty]').textContent).toMatch(/nothing left to buy/i);
+      expect(s.root.querySelector('[data-no-grocery]')).toBeNull();
+      expect(s.cache.store.grocery).toEqual([]);
+    });
+
+    test('a successful fetch is unaffected: items drawn, notice absent, cache written', async () => {
+      const s = await shopWith(withGrocery('Grocery List', [{ id: 't9', content: 'Rice', description: '', labels: [], section_id: null }]));
+      expect(s.root.querySelector('[data-no-grocery]')).toBeNull();
+      expect(s.root.querySelector('[data-empty]')).toBeNull();
+      expect(s.root.textContent).toMatch(/Rice/);
+      expect(s.cache.store.grocery.map((t) => t.id)).toEqual(['t9']);
+    });
   });
 
   test('the week route renders the week and a three-item tab bar', async () => {
