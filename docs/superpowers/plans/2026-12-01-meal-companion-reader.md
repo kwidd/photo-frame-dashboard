@@ -869,3 +869,32 @@ git commit -m "feat(companion): installable PWA shell with offline assets"
 - **Repair.** Chain *detection* ships here (Task 3) because it is mechanical and offline; repair needs the Worker and HomeHQ.
 - **The Worker API.** `companion/wrangler.jsonc` deploys static assets only, exactly as `dashboard/` does today. A server script arrives with subsystem 3.
 - **Authoritative provenance.** `readProvenance` exists and is tested, but nothing writes that form until subsystem 4.
+
+---
+
+## Amendment, 2026-12-02 — Todoist REST v2 is gone
+
+Task 1 pinned `https://api.todoist.com/rest/v2`. Verified during execution:
+`/rest/v2/tasks` and `/rest/v2/projects` both return **HTTP 410 Gone**. The
+API was removed. Every test in the suite mocks `fetch`, so nine green tasks
+did not catch it.
+
+The current API is `https://api.todoist.com/api/v1`, and it differs in ways
+that reach the client's contract:
+
+- List endpoints return `{ results: [...], next_cursor: string|null }`, not a
+  bare array. `limit` and `cursor` drive pagination, default page size 50, so
+  a caller must follow cursors.
+- `due` is an object; `due.date` is a date-only string, which the local-date
+  convention applies to.
+- `checked` is the completion flag.
+
+A task is inserted before Task 8 to port `companion/src/todoist/client.js`,
+keeping its exported interface unchanged so no later task is affected. Task 8
+is held until it lands, because `loadWeek` depends on the response shape.
+
+**CORS is confirmed working**, so the phone calls Todoist directly and this
+plan's static-asset-only deployment stands — no Worker read proxy. A preflight
+`OPTIONS` with an `Origin` header returns that origin in
+`access-control-allow-origin` and permits `Authorization`. The browser probe
+that failed earlier was a container artifact, not a CORS rejection.
