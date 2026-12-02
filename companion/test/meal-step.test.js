@@ -116,7 +116,7 @@ INGREDIENTS
 • <script>alert(2)</script> — <b>1</b>
 
 STEPS
-1. Do <svg onload=alert(3)> it with the <script>alert(2)</script>.
+1. Do <svg onload=alert(3)> it with the <script>alert(2)</script>. SECOND: <iframe src=x></iframe>
 
 SECOND: <iframe src=x></iframe>
 SMALL: <u>x</u>`;
