@@ -1,9 +1,23 @@
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { CATEGORY_ORDER, categoryFor, groupList, storeFor } from '../src/grocery/group.js';
 
-// Dates are local calendar dates throughout. Run this file in a negative-offset zone so a UTC
-// reading of a date-only string visibly shifts the weekday back a day.
+// Dates are local calendar dates throughout, and a negative-offset zone is what makes these pins
+// discriminate: under a UTC reading a date-only string visibly shifts the weekday back a day.
+//
+// The zone MUST be set here, at module scope, and not in beforeAll. group.js's dayNumber reads a
+// Date through getFullYear/getMonth/getDate, so it does consult the zone -- it is only
+// zone-independent because the fixtures below are constructed and then read in the same zone.
+// MEALS and TASKS are built when this module loads, which is before any beforeAll runs, so setting
+// the zone in a hook builds them in the container's zone and reads them in this one. That shifts
+// every date back a day: it turns 'Sun · Harbour Prawn Rice' into 'Sat', and flips two horizon
+// decisions. Tried, and it fails four tests.
+//
+// What was actually wrong was never restoring it: at module scope with no afterAll the zone leaked
+// into whichever file the worker ran next, a latent order-dependent flake. So it is set here and
+// restored there.
+const ORIGINAL_TZ = process.env.TZ;
 process.env.TZ = 'America/Los_Angeles';
+afterAll(() => { if (ORIGINAL_TZ === undefined) delete process.env.TZ; else process.env.TZ = ORIGINAL_TZ; });
 
 const D = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const recipe = (names) => ({ ok: true, ingredients: names.map((name) => ({ name, qty: null })) });

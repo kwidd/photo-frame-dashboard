@@ -74,7 +74,9 @@ describe('meal route', () => {
 describe('step mode route', () => {
   beforeEach(() => resetGathered());
 
-  test('start cooking opens step 1, next moves on, and a repaint keeps the position', async () => {
+  // Next, and the index surviving a repaint, are covered by 'step position never touches the cache',
+  // which uses a two-step fixture. This meal has one step, so it could not prove either.
+  test('start cooking opens step 1, and a repaint stays in step mode', async () => {
     const s = boot();
     await s.shell.go('meal/t1');
     s.root.querySelector('[data-start]').click();

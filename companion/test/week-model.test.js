@@ -150,11 +150,17 @@ describe('meal sections', () => {
   });
 });
 
+// localDate builds a Date from the string's parts, so it never consults the zone and these pass in
+// every timezone. The zone is pinned anyway, and pinned to a negative-offset one, because that is
+// what makes them a trap: the regression they guard against is someone reaching for
+// `new Date(value)`, and that only shifts the weekday where the offset is negative. Decorative in
+// the sense that today's code ignores it; load-bearing in the sense that without it the pin stops
+// discriminating against the one mistake it exists to catch.
 describe('due.date shapes', () => {
   const original = process.env.TZ;
   beforeAll(() => { process.env.TZ = 'America/Los_Angeles'; });
   afterAll(() => { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; });
-  test('date-only value lands on its own weekday in a negative-offset zone', () => {
+  test('date-only value lands on its own weekday, not the one a UTC reading would give', () => {
     // new Date('2026-12-01') is midnight UTC = Monday 4pm in Los Angeles, which would be Monday.
     expect(localDate('2026-12-01').getDay()).toBe(2);
     expect(localDate('2026-12-01').getDate()).toBe(1);

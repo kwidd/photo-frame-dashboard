@@ -7,7 +7,8 @@ const dayName = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? ` on $
 // Ticks are view state, kept per meal so a repaint (cached then fresh, or a return to the app) does not
 // blank them. They are never written to the cache or the queue.
 const gathered = new Map();
-// Clears all ticks; a lifecycle operation (sign-out, tests) rather than a back door.
+// Clears all ticks. There is no sign-out in this app, so this has no production caller: it exists
+// so tests start from a known state, and so a future sign-out has somewhere to clear them from.
 export function resetGathered() { gathered.clear(); }
 const URLISH = /^\s*https?:\/\//i;
 
@@ -126,7 +127,12 @@ export function renderStep(container, { meal, index, onIndex, onExit } = {}) {
 
   container.querySelector('[data-exit]').addEventListener('click', exit);
   container.querySelector('[data-back]').addEventListener('click', () => { if (at > 0 && typeof onIndex === 'function') onIndex(at - 1); });
-  container.querySelector('[data-next]').addEventListener('click', () => {
+  const next = container.querySelector('[data-next]');
+  next.addEventListener('click', () => {
     if (isLast) exit(); else if (typeof onIndex === 'function') onIndex(at + 1);
   });
+  // Every step rebuilds this subtree, which destroys both the aria-live progress region (so nothing
+  // is announced) and the button that was just pressed (so focus drops to <body> mid-recipe).
+  // Moving focus to the new forward control announces the step and keeps the hands-busy path working.
+  next.focus();
 }

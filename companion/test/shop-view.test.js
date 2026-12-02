@@ -1,9 +1,17 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderShop } from '../src/views/shop.js';
 import { groupList } from '../src/grocery/group.js';
 import { mountShell, TOKEN_KEY } from '../src/app/shell.js';
 
+// A negative-offset zone, so a UTC reading of a date-only string visibly shifts the weekday and the
+// day-and-meal labels below stop matching. Set at module scope, not in a hook, for the reason
+// group.test.js spells out: MEALS is built on module load, and reading those Dates in a different
+// zone from the one they were built in shifts every date back a day. Restored after the file --
+// never restoring it was the actual defect, because the zone leaked into whichever file the worker
+// ran next.
+const ORIGINAL_TZ = process.env.TZ;
 process.env.TZ = 'America/Los_Angeles';
+afterAll(() => { if (ORIGINAL_TZ === undefined) delete process.env.TZ; else process.env.TZ = ORIGINAL_TZ; });
 const D = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const recipe = (names) => ({ ok: true, ingredients: names.map((name) => ({ name, qty: null })) });
 const MEALS = [
@@ -26,7 +34,7 @@ const fakeQueue = (ids = [], { age = 0 } = {}) => ({
   ageMs: () => (ids.length ? age : null),
 });
 let el;
-const draw = (o = {}) => renderShop(el, { list: LIST, queue: fakeQueue(), now: Date.now(), onToggle: () => true, onStoreChange() {}, ...o });
+const draw = (o = {}) => renderShop(el, { list: LIST, queue: fakeQueue(), onToggle: () => true, onStoreChange() {}, ...o });
 const row = (id) => el.querySelector(`[data-item="${id}"]`);
 beforeEach(() => { el = document.createElement('div'); document.body.replaceChildren(el); });
 

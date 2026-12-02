@@ -133,3 +133,36 @@ SMALL: <u>x</u>`;
     expect(el.querySelector('[data-next]')).toBeNull();
   });
 });
+
+// D1: the aria-live progress region and the clicked button are both destroyed and recreated on every
+// step, so screen readers announced nothing and focus dropped to <body> mid-recipe.
+describe('focus survives a step change', () => {
+  const mounted = (index, cb = {}) => {
+    const el = document.createElement('div');
+    document.body.replaceChildren(el);
+    renderStep(el, { meal: mealOf(FIXTURES.full), index, onIndex: () => {}, onExit: () => {}, ...cb });
+    return el;
+  };
+
+  test('the forward control holds focus after each render', () => {
+    const el = mounted(1);
+    expect(document.activeElement).toBe(el.querySelector('[data-next]'));
+  });
+
+  test('advancing a step puts focus on the new forward control, not on the body', () => {
+    const el = document.createElement('div');
+    document.body.replaceChildren(el);
+    let at = 0;
+    const show = () => renderStep(el, { meal: mealOf(FIXTURES.full), index: at, onIndex: (i) => { at = i; show(); }, onExit: () => {} });
+    show();
+    el.querySelector('[data-next]').click();
+    expect(el.querySelector('[data-progress]').textContent).toBe('STEP 2 OF 4');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(el.querySelector('[data-next]'));
+  });
+
+  test('the last step focuses its Done control', () => {
+    const el = mounted(3);
+    expect(document.activeElement.textContent).toMatch(/done/i);
+  });
+});

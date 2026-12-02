@@ -176,7 +176,9 @@ describe('brokenBy', () => {
     expect(brokenBy(MEALS, 'm1', 'removed').map((e) => e.toId)).toEqual(['m3']);
   });
 
-  test('moving a source night after its dependent reports the edge as broken', () => {
+  // No date is passed, so this pins only that 'moved' is accepted as a change kind alongside
+  // 'removed' -- not anything about where the night moved to.
+  test("'moved' counts as a change, so the dependent edge is reported", () => {
     expect(brokenBy(MEALS, 'm1', 'moved').map((e) => e.toId)).toEqual(['m3']);
   });
 
