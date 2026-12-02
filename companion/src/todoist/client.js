@@ -1,7 +1,7 @@
 // Read-only Todoist api/v1 client. Every request is a GET; there is no write path.
 // List endpoints return { results, next_cursor }; pagination is followed internally.
 const BASE = 'https://api.todoist.com/api/v1';
-const MAX_PAGES = 100;
+export const MAX_PAGES = 100;
 
 export class TodoistError extends Error {
   constructor(status, body, options) {
@@ -39,12 +39,11 @@ export function createClient({ token, fetchImpl = globalThis.fetch } = {}) {
       if (value != null) query.set(key, value);
     }
     const qs = query.toString();
+    const url = `${BASE}${path}${qs ? `?${qs}` : ''}`;
+    const init = { method: 'GET', headers: { Authorization: `Bearer ${token}` } };
     let res;
     try {
-      res = await fetchImpl(`${BASE}${path}${qs ? `?${qs}` : ''}`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      res = await fetchImpl(url, init);
     } catch (cause) {
       throw networkError(cause);
     }
@@ -52,7 +51,12 @@ export function createClient({ token, fetchImpl = globalThis.fetch } = {}) {
       const body = await res.text().catch(() => '');
       throw res.status === 401 ? new TodoistAuthError(res.status, body) : new TodoistError(res.status, body);
     }
-    return res.json();
+    try {
+      return await res.json();
+    } catch (cause) {
+      // Non-JSON 200 (captive portal) or a connection dropped mid-body.
+      throw networkError(cause);
+    }
   }
 
   async function list(path, params = {}) {

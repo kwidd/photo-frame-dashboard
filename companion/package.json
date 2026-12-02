@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && wrangler deploy",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "jsdom": "^26.0.0",

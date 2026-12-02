@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { createClient, TodoistAuthError, TodoistError } from '../src/todoist/client.js';
+import { createClient, TodoistAuthError, TodoistError, MAX_PAGES } from '../src/todoist/client.js';
 
 const B = 'https://api.todoist.com/api/v1';
 const page = (results, next_cursor = null) => ({ results, next_cursor });
@@ -57,7 +57,8 @@ test('exceeding the page cap throws TodoistError', async () => {
   const fetchImpl = async () => jsonOk(page([{ id: `t${n}` }], `C${n++}`));
   await expect(createClient({ token: 't', fetchImpl }).listTasks({ projectId: 'P1' }))
     .rejects.toBeInstanceOf(TodoistError);
-  expect(n).toBeLessThanOrEqual(1000);
+  expect(MAX_PAGES).toBe(100);
+  expect(n).toBe(MAX_PAGES);
 });
 
 test('listSections and listProjects unwrap and paginate', async () => {
@@ -97,4 +98,27 @@ test('a network-level TypeError surfaces as TodoistError with the original as ca
   expect(err).not.toBeInstanceOf(TypeError);
   expect(err.status).toBeFalsy();
   expect(err.cause).toBe(original);
+});
+
+test('a 200 with a non-JSON body surfaces as TodoistError with the original as cause', async () => {
+  const original = new SyntaxError('Unexpected token <');
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => { throw original; }, text: async () => '<html>' });
+  const err = await createClient({ token: 't', fetchImpl }).listProjects().catch((e) => e);
+  expect(err).toBeInstanceOf(TodoistError);
+  expect(err).not.toBeInstanceOf(SyntaxError);
+  expect(err.cause).toBe(original);
+});
+
+test('a response without a results array (bare array or old shape) throws TodoistError', async () => {
+  for (const body of [[{ id: 't1' }], { tasks: [] }, null]) {
+    const { fetchImpl } = spy(body);
+    await expect(createClient({ token: 't', fetchImpl }).listTasks({ projectId: 'P1' }))
+      .rejects.toBeInstanceOf(TodoistError);
+  }
+});
+
+test('listTasks with no filters requests /tasks with no query string', async () => {
+  const { calls, fetchImpl } = spy(page([]));
+  await createClient({ token: 't', fetchImpl }).listTasks();
+  expect(calls[0][0]).toBe(`${B}/tasks`);
 });
