@@ -198,8 +198,11 @@ describe('notices look different from failures', () => {
     expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['meal.js', 'shop.js', 'week.js']);
     for (const f of files) {
       const src = readFileSync(`${process.cwd()}/src/${f}`, 'utf8');
-      for (const m of src.matchAll(/class="banner([^"]*)"/g)) {
-        expect(m[1], `${f}: ${m[0]}`).toMatch(/banner-(error|warn|info)/);
+      // Both spellings: markup strings (class="banner ...") and DOM assignments (className = 'banner ...').
+      const forms = [...src.matchAll(/class="banner([^"]*)"/g), ...src.matchAll(/className\s*=\s*(['"`])banner([^'"`]*)\1/g)]
+        .map((m) => [m[0], m[2] ?? m[1]]);
+      for (const [text, kind] of forms) {
+        expect(kind, `${f}: ${text}`).toMatch(/banner-(error|warn|info)/);
       }
     }
   });

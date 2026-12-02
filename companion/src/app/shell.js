@@ -228,7 +228,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     const meal = all.find((m) => m.id === id);
     if (!meal) {
       const p = document.createElement('p');
-      p.className = 'banner';
+      p.className = 'banner banner-error';
       p.setAttribute('role', 'alert');
       p.textContent = 'That meal is not in this week\u2019s plan.';
       view.replaceChildren(p);
