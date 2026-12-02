@@ -1,6 +1,7 @@
 import './css/tokens.css';
 import './css/base.css';
 import './css/week.css';
+import './css/meal.css';
 import { mountShell } from './app/shell.js';
 
 const shell = mountShell(document.getElementById('app'), {});

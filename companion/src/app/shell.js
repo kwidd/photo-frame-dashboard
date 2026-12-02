@@ -3,6 +3,7 @@ import * as defaultCache from '../store/cache.js';
 import { createClient as defaultCreateClient, TodoistAuthError } from '../todoist/client.js';
 import { loadWeek } from '../model/week.js';
 import { renderWeek } from '../views/week.js';
+import { renderReading } from '../views/meal.js';
 import { renderSetup } from './setup.js';
 
 export const TOKEN_KEY = 'token';
@@ -59,9 +60,11 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     if (route === 'setup') { showSetup(''); return; }
     setupShown = false;
     drawTabs(route);
-    if (route === 'week') {
+    if (route === 'week' || route.startsWith('meal/')) {
       const client = createClient({ token });
-      const paint = (w) => { if (mine === seq) renderWeek(view, w); };
+      const mealId = route.startsWith('meal/') ? decodeURIComponent(route.slice(5)) : null;
+      const draw = (w) => (mealId === null ? renderWeek(view, w) : drawMeal(w, mealId));
+      const paint = (w) => { if (mine === seq) draw(w); };
       try {
         paint(await loadWeek({ client, cache, today: today || new Date(), onCached: paint }));
       } catch (err) {
@@ -72,7 +75,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
           onRoute('setup');
           showSetup('Todoist rejected the saved token. Please sign in again.');
         } else {
-          view.innerHTML = '<p class="banner" role="alert">Something went wrong loading the week.</p><button type="button" data-retry>Try again</button>';
+          view.innerHTML = `<p class="banner" role="alert">Something went wrong loading the ${mealId === null ? 'week' : 'meal'}.</p><button type="button" data-retry>Try again</button>`;
           view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
         }
       }
@@ -82,6 +85,24 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       p.textContent = `${route} view is not built yet.`; // route is user-controlled; never innerHTML
       view.replaceChildren(p);
     }
+  }
+
+  function drawMeal(week, id) {
+    if (week && week.unavailable) { renderWeek(view, week); return; }
+    const days = Array.isArray(week && week.days) ? week.days : [];
+    const all = days.flatMap((d) => d.meals);
+    const meal = all.find((m) => m.id === id);
+    if (!meal) {
+      const p = document.createElement('p');
+      p.className = 'banner';
+      p.setAttribute('role', 'alert');
+      p.textContent = 'That meal is not in this week\u2019s plan.';
+      view.replaceChildren(p);
+      return;
+    }
+    const byId = new Map(all.map((m) => [m.id, m]));
+    const dependents = (week.edges || []).filter((e) => e.fromId === id).map((e) => byId.get(e.toId)).filter(Boolean);
+    renderReading(view, { meal, dependents });
   }
 
   return { go };

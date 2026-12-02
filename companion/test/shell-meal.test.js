@@ -1,0 +1,62 @@
+import { describe, expect, test } from 'vitest';
+import { mountShell, TOKEN_KEY } from '../src/app/shell.js';
+import { FIXTURES } from './fixtures/recipes.js';
+
+const mem = (seed) => { const store = { ...seed }; return { read: (k) => (store[k] === undefined ? null : { value: store[k], savedAt: 1 }), write: (k, v) => { store[k] = v; return true; }, store }; };
+const due = (d) => ({ date: d });
+const tasks = [
+  { id: 't1', content: 'Harbour Bean Tray', description: FIXTURES.cooksDouble, due: due('2026-12-01'), sectionId: 's1' },
+  { id: 't2', content: 'Thursday Bean Pie', description: FIXTURES.remix, due: due('2026-12-03'), sectionId: 's1' },
+  { id: 't3', content: 'Flatbread Night', description: FIXTURES.urlFirst, due: due('2026-12-02'), sectionId: 's1' },
+];
+const client = { listProjects: async () => [{ id: 'p1', name: 'Meals' }], listTasks: async () => tasks, listSections: async () => [{ id: 's1', name: 'Dinner' }] };
+const boot = (c = client) => {
+  const root = document.createElement('div');
+  const cache = mem({ [TOKEN_KEY]: 'tok' });
+  return { root, cache, shell: mountShell(root, { cache, createClient: () => c, today: new Date(2026, 11, 1) }) };
+};
+
+describe('meal route', () => {
+  test('renders the reading view for the requested meal, with its dependents', async () => {
+    const s = boot();
+    await s.shell.go('meal/t1');
+    expect(s.root.querySelector('h1').textContent).toMatch(/Harbour Bean Tray/);
+    expect(s.root.querySelector('[data-chain]').textContent).toMatch(/Thursday/);
+    expect(s.root.querySelector('nav [aria-current="page"]').textContent).toBe('Cook');
+  });
+
+  test('a web-sourced meal shows the task name and its raw text', async () => {
+    const s = boot();
+    await s.shell.go('meal/t3');
+    expect(s.root.querySelector('h1').textContent).toBe('Flatbread Night');
+    expect(s.root.querySelector('[data-raw]')).not.toBeNull();
+  });
+
+  test('an unknown meal says so and never interpolates the id', async () => {
+    const s = boot();
+    await s.shell.go('meal/<img src=x onerror=alert(1)>');
+    expect(s.root.querySelector('img')).toBeNull();
+    expect(s.root.textContent).toMatch(/not in this week/i);
+  });
+
+  test('a stale meal paint cannot overwrite a newer route', async () => {
+    let release;
+    const slow = { ...client, listTasks: () => new Promise((r) => { release = () => r(tasks); }) };
+    const s = boot(slow);
+    const first = s.shell.go('meal/t1');
+    await new Promise((r) => setTimeout(r, 0));
+    const second = s.shell.go('shop');
+    release();
+    await Promise.all([first, second]);
+    expect(s.root.textContent).toMatch(/shop view is not built yet/i);
+    expect(s.root.querySelector('h1')).toBeNull();
+  });
+
+  test('ticking never writes to the cache', async () => {
+    const s = boot();
+    await s.shell.go('meal/t1');
+    const before = JSON.stringify(Object.keys(s.cache.store));
+    s.root.querySelector('[data-ing]').click();
+    expect(JSON.stringify(Object.keys(s.cache.store))).toBe(before);
+  });
+});

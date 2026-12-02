@@ -52,11 +52,8 @@ describe('shell routing', () => {
     expect(s.cache.store[TOKEN_KEY]).toBe('tok'); // kept, not wiped
   });
 
-  test('meal and shop routes show an obvious placeholder', async () => {
+  test('the shop route shows an obvious placeholder (meal/:id is wired in Task 9)', async () => {
     const s = setup();
-    await s.shell.go('meal/abc');
-    expect(s.last()).toBe('meal/abc');
-    expect(s.root.textContent).toMatch(/not built yet/i);
     await s.shell.go('shop');
     expect(s.root.textContent).toMatch(/not built yet/i);
   });
@@ -91,7 +88,7 @@ describe('shell routing', () => {
     const s = setup();
     await s.shell.go('meal/<img src=x onerror=alert(1)>');
     expect(s.root.querySelector('img')).toBeNull();
-    expect(s.root.textContent).toMatch(/not built yet/i);
+    expect(s.root.textContent).toMatch(/not in this week/i);
   });
 
   test('returning to the app does not wipe a half-typed token', async () => {
