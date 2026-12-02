@@ -56,7 +56,7 @@ describe('chainEdges', () => {
 // the source dish's long title. All dishes here are invented.
 describe('chainEdges: real sentence shapes', () => {
   const WEEK = [
-    meal('r1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight + lamb for Thursday\'s hash + two small servings' })),
+    meal('r1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight + extra for Thursday\'s lunch + two small servings' })),
     meal('r2', 'Plain rice', '2026-12-02T12:00:00', recipe({ makes: '2 dinners + one small serving' })),
     meal('r3', 'Leftovers: Lamb Barley Hash', '2026-12-03T12:00:00', recipe({ usesLeftoversFrom: 'Saffron Lamb with Herbed Barley & Roast Carrots' })),
     meal('r4', 'Fish tacos', '2026-12-04T12:00:00', recipe({ makes: '2 dinners tonight + fish for tomorrow' })),
@@ -68,9 +68,21 @@ describe('chainEdges: real sentence shapes', () => {
       { fromId: 'r1', toId: 'r3', kind: 'cooks-double', note: expect.stringContaining('Thursday') });
   });
 
-  test('"tonight" in a Makes line is the source night itself, so it never makes a target', () => {
-    const edges = chainEdges([WEEK[0] && meal('t1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight' })), WEEK[1]]);
-    expect(edges).toEqual([]);
+  test('"tonight" is not a target: the weekday in the same line is, even when another meal overlaps by words', () => {
+    const meals = [
+      meal('n1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight + extra for Friday\'s lunch' })),
+      meal('n2', 'Saffron lamb hash', '2026-12-02T12:00:00', recipe()),
+      meal('n3', 'Plain rice', '2026-12-04T12:00:00', recipe()),
+    ];
+    expect(chainEdges(meals)).toEqual([{ fromId: 'n1', toId: 'n3', kind: 'cooks-double', note: expect.any(String) }]);
+  });
+
+  test('a named day with no meal in the week is authoritative: no fuzzy guess from word overlap', () => {
+    const meals = [
+      meal('f1', 'Garlic chicken potatoes', '2026-12-01T12:00:00', recipe()),
+      meal('f2', 'Wraps', '2026-12-02T12:00:00', recipe({ usesLeftoversFrom: 'Sunday roast chicken with garlic potatoes' })),
+    ];
+    expect(chainEdges(meals)).toEqual([]);
   });
 
   test('"tomorrow" resolves to the day after the source', () => {

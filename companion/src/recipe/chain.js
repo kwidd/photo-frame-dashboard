@@ -26,7 +26,7 @@ function dayRefs(text, from) {
   for (const [word] of text.matchAll(DAY_REF)) {
     const w = word.toLowerCase();
     if (w === 'tonight') refs.push({ key: dayKey(from.date) });
-    else if (w === 'tomorrow') refs.push({ key: dayKey(new Date(from.date.getFullYear(), from.date.getMonth(), from.date.getDate() + 1)) });
+    else if (w === 'tomorrow') refs.push({ tomorrow: true, key: dayKey(new Date(from.date.getFullYear(), from.date.getMonth(), from.date.getDate() + 1)) });
     else refs.push({ weekday: DAYS.indexOf(w) });
   }
   return refs;
@@ -81,10 +81,14 @@ function byOverlap(meals, from, target, dir) {
 // Day reference first (the real Makes line is prose naming a day), bidirectional title
 // containment as the fallback (the real Uses line carries the source dish's long title).
 function nearest(meals, from, target, dir) {
-  for (const ref of dayRefs(target, from)) {
+  const refs = dayRefs(target, from);
+  for (const ref of refs) {
     const hit = nearestBy(meals, from, dir, (m) => onRef(m, ref));
     if (hit) return hit;
   }
+  // A named weekday or "tomorrow" is explicit: failing to resolve means the target is outside the
+  // week, so do not guess. "tonight" alone names no target (it is the source's own servings).
+  if (refs.some((r) => r.weekday !== undefined || r.tomorrow)) return null;
   return nearestBy(meals, from, dir, (m) => matches(target, m.title)) || byOverlap(meals, from, target, dir);
 }
 
