@@ -166,3 +166,57 @@ describe('notices look different from failures', () => {
     }
   });
 });
+
+// B3: after a 401 the app no longer retries on foreground, so a transient 401 left the user staring
+// at a field asking for a token they cannot read and may not have kept.
+describe('retrying with the stored token', () => {
+  const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+  test('a 401 offers a retry that reuses the stored token and recovers', async () => {
+    let fail = true;
+    const client = {
+      ...okClient,
+      listProjects: async () => { if (fail) throw new TodoistAuthError(401, ''); return [{ id: 'p1', name: 'Meals' }]; },
+    };
+    const s = setup({ client });
+    await s.shell.go('week');
+    expect(s.root.textContent).toMatch(/sign in again/i);
+    const retry = s.root.querySelector('[data-retry]');
+    expect(retry).not.toBeNull();
+    expect(retry.textContent).toMatch(/try again/i);
+    fail = false;
+    retry.click();
+    await flush();
+    expect(s.last()).toBe('week');
+    expect(s.root.textContent).toMatch(/no meals planned/i);
+    expect(s.root.querySelector('input')).toBeNull();
+  });
+
+  test('a retry that fails again returns to the setup screen, keeping the token', async () => {
+    const client = { ...okClient, listProjects: async () => { throw new TodoistAuthError(401, ''); } };
+    const s = setup({ client });
+    await s.shell.go('week');
+    s.root.querySelector('[data-retry]').click();
+    await flush();
+    expect(s.root.querySelector('input')).not.toBeNull();
+    expect(s.root.textContent).toMatch(/sign in again/i);
+    expect(s.cache.store[TOKEN_KEY]).toBe('tok');
+  });
+
+  test('first run offers no retry: there is no stored token to retry with', async () => {
+    const s = setup({ token: null });
+    await s.shell.go('week');
+    expect(s.root.querySelector('input')).not.toBeNull();
+    expect(s.root.querySelector('[data-retry]')).toBeNull();
+  });
+
+  test('a retry never re-reads a half-typed value as the token', async () => {
+    const client = { ...okClient, listProjects: async () => { throw new TodoistAuthError(401, ''); } };
+    const s = setup({ client });
+    await s.shell.go('week');
+    s.root.querySelector('input').value = 'half-typed';
+    s.root.querySelector('[data-retry]').click();
+    await flush();
+    expect(s.cache.store[TOKEN_KEY]).toBe('tok');
+  });
+});

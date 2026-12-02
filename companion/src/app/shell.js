@@ -2,7 +2,7 @@
 import * as defaultCache from '../store/cache.js';
 import { createClient as defaultCreateClient, TodoistAuthError } from '../todoist/client.js';
 import * as defaultQueue from '../store/queue.js';
-import { loadWeek } from '../model/week.js';
+import { loadWeek, DINNER_SECTION } from '../model/week.js';
 import { findProjects, loadGroceryTasks } from '../model/projects.js';
 import { groupList } from '../grocery/group.js';
 import { renderWeek } from '../views/week.js';
@@ -34,20 +34,40 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   const shopState = {}; // refused-write notice, kept across shop redraws for this mount
   let shopStore = 'all'; // the store filter, view state for this mount only
   let rejectedToken = null; // the token Todoist refused; do not refetch with it until it changes
+  let cookHref = '#week'; // Cook has no index of its own, so it goes to tonight's dinner
+  let currentRoute = 'week';
 
   const drawTabs = (route) => {
     const active = route.startsWith('meal/') ? 'cook' : route;
     tabs.innerHTML = TABS.map(([r, label]) => {
-      const href = r === 'cook' ? '#week' : `#${r}`; // Cook has no index of its own until Task 9
+      const href = r === 'cook' ? cookHref : `#${r}`;
       return `<a href="${href}"${r === active ? ' aria-current="page"' : ''}>${label}</a>`;
     }).join('');
   };
 
-  function showSetup(message) {
+  const dayKey = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : null);
+
+  // Point the Cook tab at tonight's dinner. Two of three tabs used to navigate to the same screen,
+  // which reads as a bug on first tap. With no dinner tonight it goes to the week, which is the
+  // only other honest destination. The id is encoded: it comes from Todoist.
+  const noteTonight = (w) => {
+    const wanted = dayKey(today || new Date());
+    const meals = (w && Array.isArray(w.days) ? w.days : []).flatMap((d) => d.meals);
+    const tonight = meals.find((m) => m && m.sectionName === DINNER_SECTION && dayKey(m.date) === wanted);
+    const next = tonight && tonight.id != null ? `#meal/${encodeURIComponent(tonight.id)}` : '#week';
+    if (next === cookHref) return;
+    cookHref = next;
+    if (currentRoute !== 'setup') drawTabs(currentRoute);
+  };
+
+  // `canRetry` is true when a token is stored, so a transient 401 can be retried without the user
+  // retyping a token they cannot read and may never have kept a copy of.
+  function showSetup(message, { canRetry = false } = {}) {
     tabs.innerHTML = '';
     setupShown = true;
     renderSetup(view, {
       message,
+      onRetry: canRetry ? () => { rejectedToken = null; setupShown = false; go('week'); } : null,
       onSubmit: (token) => {
         if (!cache.write(TOKEN_KEY, token)) {
           showSetup('Could not save the token: browser storage is unavailable (a private window or blocked site data). Try a normal window.');
@@ -67,8 +87,9 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     const mine = ++seq;
     let route = normaliseRoute(requested);
     if (!token) route = 'setup';
+    currentRoute = route;
     onRoute(route);
-    if (route === 'setup') { showSetup(''); return; }
+    if (route === 'setup') { showSetup('', { canRetry: !!token }); return; }
     setupShown = false;
     drawTabs(route);
     if (route === 'week' || route.startsWith('meal/')) {
@@ -76,7 +97,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       let mealId = route.startsWith('meal/') ? route.slice(5) : null;
       try { if (mealId !== null) mealId = decodeURIComponent(mealId); } catch { /* hand-typed or stale hash: keep the raw id, it will not match a meal */ }
       const draw = (w) => (mealId === null ? renderWeek(view, w) : drawMeal(w, mealId));
-      const paint = (w) => { if (mine === seq) draw(w); };
+      const paint = (w) => { if (mine !== seq) return; noteTonight(w); draw(w); };
       try {
         paint(await loadWeek({ client, cache, today: today || new Date(), onCached: paint }));
       } catch (err) {
@@ -85,7 +106,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
           // The token is deliberately kept: a transient 401 must not destroy a token that is hard to retype.
           rejectedToken = token;
           onRoute('setup');
-          showSetup('Todoist rejected the saved token. Please sign in again.');
+          showSetup('Todoist rejected the saved token. Please sign in again.', { canRetry: true });
         } else {
           view.innerHTML = `<p class="banner banner-error" role="alert">Something went wrong loading the ${mealId === null ? 'week' : 'meal'}.</p><button type="button" data-retry>Try again</button>`;
           view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
@@ -139,7 +160,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     // loadWeek hands the cached week back synchronously, before it awaits anything, so `meals` is
     // populated in time for the cache-first paint below.
     const weekLoad = loadWeek({
-      client, cache, today: when, projects, onCached: (w) => { meals = w.days.flatMap((d) => d.meals); },
+      client, cache, today: when, projects, onCached: (w) => { meals = w.days.flatMap((d) => d.meals); noteTonight(w); },
     });
     // Cache-first. This screen is read standing in an aisle: show the saved list at once, labelled
     // as refreshing rather than as failed, instead of leaving the previous route on screen.
@@ -148,7 +169,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     try {
       // loadWeek falls back to its own cache when offline, so meals (for the day-and-meal labels) survive either way.
       const [, fresh] = await Promise.all([
-        weekLoad.then((w) => { meals = w.days.flatMap((d) => d.meals); mealsMissing = !!w.unavailable; return w; }),
+        weekLoad.then((w) => { meals = w.days.flatMap((d) => d.meals); mealsMissing = !!w.unavailable; noteTonight(w); return w; }),
         loadGroceryTasks({ client, projects }),
       ]);
       tasks = fresh.map(slimTask);
@@ -160,7 +181,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       if (err instanceof TodoistAuthError) {
         rejectedToken = token;
         onRoute('setup');
-        showSetup('Todoist rejected the saved token. Please sign in again.');
+        showSetup('Todoist rejected the saved token. Please sign in again.', { canRetry: true });
         return;
       }
       const hit = savedGrocery();

@@ -18,4 +18,5 @@ h1, h2 { font-family: var(--font-display); margin: 0; }
 .problems ul { margin: 0; padding-left: 20px; }
 .setup { display: grid; gap: 12px; }
 .setup input { min-height: var(--tap); font: inherit; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); }
+.setup-retry { min-height: var(--tap); font: inherit; font-weight: 500; border: 1px solid var(--primary); border-radius: var(--radius); background: var(--card); color: var(--primary); }
 .setup button { min-height: var(--tap); font: inherit; font-weight: 600; border: 0; border-radius: var(--radius); background: var(--primary); color: #fff; }

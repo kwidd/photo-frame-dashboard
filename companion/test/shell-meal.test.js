@@ -6,9 +6,9 @@ import { FIXTURES } from './fixtures/recipes.js';
 const mem = (seed) => { const store = { ...seed }; return { read: (k) => (store[k] === undefined ? null : { value: store[k], savedAt: 1 }), write: (k, v) => { store[k] = v; return true; }, store }; };
 const due = (d) => ({ date: d });
 const tasks = [
-  { id: 't1', content: 'Harbour Bean Tray', description: FIXTURES.cooksDouble, due: due('2026-12-01'), sectionId: 's1' },
-  { id: 't2', content: 'Thursday Bean Pie', description: FIXTURES.remix, due: due('2026-12-03'), sectionId: 's1' },
-  { id: 't3', content: 'Flatbread Night', description: FIXTURES.urlFirst, due: due('2026-12-02'), sectionId: 's1' },
+  { id: 't1', content: 'Harbour Bean Tray', description: FIXTURES.cooksDouble, due: due('2026-12-01'), section_id: 's1' },
+  { id: 't2', content: 'Thursday Bean Pie', description: FIXTURES.remix, due: due('2026-12-03'), section_id: 's1' },
+  { id: 't3', content: 'Flatbread Night', description: FIXTURES.urlFirst, due: due('2026-12-02'), section_id: 's1' },
 ];
 const client = { listProjects: async () => [{ id: 'p1', name: 'Meals' }], listTasks: async () => tasks, listSections: async () => [{ id: 's1', name: 'Dinner' }] };
 const boot = (c = client) => {
@@ -106,5 +106,46 @@ describe('step mode route', () => {
     s.root.querySelector('[data-next]').click();
     expect(s.root.querySelector('[data-progress]').textContent).toBe('STEP 2 OF 2');
     expect(JSON.stringify(s.cache.store)).toBe(before);
+  });
+});
+
+// B2: two of three tabs navigated to the same screen, which reads as a bug on first tap.
+describe('the Cook tab', () => {
+  const cookHref = (root) => [...root.querySelectorAll('nav a')].find((a) => a.textContent === 'Cook').getAttribute('href');
+
+  test('points at tonight’s dinner once the week has loaded', async () => {
+    const s = boot();
+    await s.shell.go('week');
+    expect(cookHref(s.root)).toBe('#meal/t1'); // t1 is due 2026-12-01, which is today here
+  });
+
+  test('falls back to the week when tonight has no dinner', async () => {
+    const root = document.createElement('div');
+    const cache = mem({ [TOKEN_KEY]: 'tok' });
+    const shell = mountShell(root, { cache, createClient: () => client, today: new Date(2026, 11, 4) });
+    await shell.go('week');
+    expect(cookHref(root)).toBe('#week');
+  });
+
+  test('is still marked current while a meal is open, and still points at tonight', async () => {
+    const s = boot();
+    await s.shell.go('meal/t2');
+    expect(s.root.querySelector('nav [aria-current="page"]').textContent).toBe('Cook');
+    expect(cookHref(s.root)).toBe('#meal/t1');
+  });
+
+  test('a meal id is encoded into the href, never interpolated raw', async () => {
+    const odd = [{ id: 'a b"&<', content: 'Odd', description: FIXTURES.cooksDouble, due: due('2026-12-01'), section_id: 's1' }];
+    const s = boot({ ...client, listTasks: async () => odd });
+    await s.shell.go('week');
+    expect(cookHref(s.root)).toBe(`#meal/${encodeURIComponent('a b"&<')}`);
+    expect(s.root.querySelector('nav img, nav b')).toBeNull();
+  });
+
+  test('the tab bar still has exactly three tabs', async () => {
+    const s = boot();
+    await s.shell.go('week');
+    expect(s.root.querySelectorAll('nav a')).toHaveLength(3);
+    expect([...s.root.querySelectorAll('nav a')].map((a) => a.getAttribute('href'))).toEqual(['#week', '#meal/t1', '#shop']);
   });
 });

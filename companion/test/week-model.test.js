@@ -395,3 +395,48 @@ describe('a hoisted project lookup', () => {
     expect(tasks.map((t) => t.id)).toEqual(['g1']);
   });
 });
+
+// B4: `problems` was computed, threaded through four return paths and rendered nowhere.
+describe('problems reach the screen', () => {
+  test('the week view lists them behind a collapsed summary', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, problems: ['Soup: no STEPS block', 'Pie: no nutrition line'] });
+    const d = el.querySelector('[data-problems]');
+    expect(d).not.toBeNull();
+    expect(d.tagName).toBe('DETAILS');
+    expect(d.open).toBe(false); // unobtrusive: collapsed until asked for
+    expect(d.querySelector('summary').textContent).toMatch(/2 notes/i);
+    expect([...d.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Soup: no STEPS block', 'Pie: no nutrition line']);
+  });
+
+  test('one problem reads in the singular, and none renders nothing', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, problems: ['Soup: no STEPS block'] });
+    expect(el.querySelector('[data-problems] summary').textContent).toMatch(/1 note\b/i);
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, problems: [] });
+    expect(el.querySelector('[data-problems]')).toBeNull();
+  });
+
+  test('a problem string is escaped, never interpolated as markup', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, problems: ['<img src=x onerror=alert(1)>: no STEPS block'] });
+    expect(el.querySelector('[data-problems] img')).toBeNull();
+    expect(el.querySelector('[data-problems] li').textContent).toContain('<img src=x');
+  });
+
+  test('a missing or non-array problems field renders nothing', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false });
+    expect(el.querySelector('[data-problems]')).toBeNull();
+    renderWeek(el, { days: emptyDays(), edges: [], stale: false, problems: 'oops' });
+    expect(el.querySelector('[data-problems]')).toBeNull();
+  });
+
+  test('a real parse failure travels from loadWeek to the screen', async () => {
+    const tasks = [{ id: 'd', section_id: 'sd', content: 'Mystery night', description: 'not a recipe', due: { date: '2026-12-01' } }];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-01') });
+    const el = document.createElement('div');
+    renderWeek(el, w);
+    expect(el.querySelector('[data-problems]').textContent).toMatch(/Mystery night: no INGREDIENTS block/);
+  });
+});
