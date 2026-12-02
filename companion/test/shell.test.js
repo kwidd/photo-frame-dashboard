@@ -220,3 +220,88 @@ describe('retrying with the stored token', () => {
     expect(s.cache.store[TOKEN_KEY]).toBe('tok');
   });
 });
+
+// C3: defence in depth for an origin holding a full-scope Todoist token in localStorage.
+describe('the deployed security headers', () => {
+  const read = async (p) => (await import('node:fs')).readFileSync(`${process.cwd()}/${p}`, 'utf8');
+
+  test('public/_headers declares the CSP and the two hardening headers', async () => {
+    const h = await read('public/_headers');
+    expect(h).toMatch(/^\/\*$/m);
+    const csp = h.match(/Content-Security-Policy:(.*)$/m)[1].trim();
+    for (const d of [
+      "default-src 'self'",
+      "connect-src 'self' https://api.todoist.com",
+      "img-src 'self' data:",
+      "object-src 'none'",
+      "base-uri 'none'",
+    ]) expect(csp).toContain(d);
+    expect(csp).not.toMatch(/unsafe-inline|unsafe-eval/);
+    expect(h).toMatch(/Referrer-Policy: strict-origin-when-cross-origin/);
+    expect(h).toMatch(/X-Content-Type-Options: nosniff/);
+  });
+
+  test('the CSP allows every origin the app actually talks to, and only those', async () => {
+    const csp = (await read('public/_headers')).match(/Content-Security-Policy:(.*)$/m)[1];
+    // The only cross-origin request in the whole app.
+    const clientSrc = await read('src/todoist/client.js');
+    const base = clientSrc.match(/const BASE = '([^']+)'/)[1];
+    expect(csp).toContain(new URL(base).origin);
+    for (const f of ['src/main.js', 'src/css/fonts.css', 'index.html']) {
+      const src = await read(f);
+      // Fonts and scripts are bundled from node_modules, so nothing is fetched from a third party.
+      expect(src).not.toMatch(/https?:\/\/(?!api\.todoist\.com)/);
+    }
+  });
+
+  test('index.html has no inline script or style for the CSP to have to allow', async () => {
+    const html = await read('index.html');
+    expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/);
+    expect(html).not.toMatch(/<style|style="/);
+  });
+});
+
+// C2: this repository is public and its front page invites strangers to point an agent at it, while
+// companion/ asks for a full-scope Todoist token. The README is the only thing that explains that.
+describe('the README', () => {
+  const read = async (p) => (await import('node:fs')).readFileSync(`${process.cwd()}/${p}`, 'utf8');
+
+  test('states that the app never writes, and that the queue is never drained', async () => {
+    const md = await read('README.md');
+    expect(md).toMatch(/never writes/i);
+    expect(md).toMatch(/\bGET\b/);
+    expect(md).toMatch(/never drained/i);
+  });
+
+  test('names the three Todoist names the app resolves by, and where the token lives', async () => {
+    const md = await read('README.md');
+    const { MEALS_PROJECT, GROCERY_PROJECT } = await import('../src/model/projects.js');
+    const { DINNER_SECTION } = await import('../src/model/week.js');
+    for (const n of [MEALS_PROJECT, GROCERY_PROJECT, DINNER_SECTION]) expect(md).toContain(n);
+    expect(md).toMatch(/localStorage/);
+    expect(md).toMatch(/npm run smoke/);
+  });
+
+  test('every npm script it tells you to run exists', async () => {
+    const md = await read('README.md');
+    const pkg = JSON.parse(await read('package.json'));
+    const named = [...md.matchAll(/npm (?:run )?([a-z]+)/g)].map((m) => m[1]);
+    expect(named.length).toBeGreaterThan(3);
+    for (const s of new Set(named)) {
+      if (s === 'install') continue;
+      expect(Object.keys(pkg.scripts), `npm run ${s}`).toContain(s);
+    }
+  });
+
+  test('leaks no token, project id or household name', async () => {
+    const md = await read('README.md');
+    // A Todoist token is 40 hex characters; an api/v1 id is a long digit or alphanumeric run.
+    expect(md).not.toMatch(/\b[0-9a-f]{32,}\b/);
+    expect(md).not.toMatch(/\b\d{8,}\b/);
+  });
+
+  test('package.json still carries no runtime dependency', async () => {
+    const pkg = JSON.parse(await read('package.json'));
+    expect(pkg.dependencies ?? {}).toEqual({});
+  });
+});

@@ -1,0 +1,22 @@
+# Response headers for the Cloudflare Workers static-asset deployment (wrangler.jsonc -> ./dist).
+# Vite copies public/ into dist/ verbatim, so this file ships as dist/_headers.
+#
+# Defence in depth for an origin that holds a full-scope Todoist API token in localStorage. The app
+# performs no Todoist writes, but the token in storage can: anything that got script execution on
+# this origin could read it and write to the household's shared projects. These headers remove the
+# easy routes to that.
+#
+# Verified against the app's whole network surface:
+#   script   dist/assets/main-*.js, dist/sw.js            same origin   -> default-src 'self'
+#   style    dist/assets/main-*.css (a <link>, not inline) same origin  -> default-src 'self'
+#   font     the five bundled woff2 under dist/assets/     same origin   -> default-src 'self'
+#   image    icon-192/512.png, apple-touch-icon.png        same origin   -> img-src 'self'
+#   manifest dist/manifest.webmanifest                     same origin   -> default-src 'self'
+#   xhr      https://api.todoist.com/api/v1/...                          -> connect-src
+# index.html carries no inline <script> or <style> and no style="" attribute, and nothing in src/
+# uses eval, new Function or a javascript: URL, so no 'unsafe-inline' or 'unsafe-eval' is needed.
+# data: stays allowed for images only, because that is the one place a future inline asset would go.
+/*
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://api.todoist.com; img-src 'self' data:; object-src 'none'; base-uri 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
