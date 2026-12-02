@@ -19,11 +19,11 @@ function serviceWorker() {
           hash.update(f.fileName);
           if (f.type === 'asset' && f.fileName.endsWith('.html')) hash.update(String(f.source));
         }
-        const urls = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png',
-          ...files.filter((n) => !n.endsWith('.html')).map((n) => '/' + n)];
+        const critical = ['/', ...files.filter((n) => !n.endsWith('.html')).map((n) => '/' + n)];
+        const optional = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
         sw.code = sw.code
           .replace(/__BUILD_ID__/g, hash.digest('hex').slice(0, 12))
-          .replace(/(["'`])__PRECACHE__\1/, JSON.stringify([...new Set(urls)]));
+          .replace(/(["'`])__PRECACHE__\1/, JSON.stringify({ critical: [...new Set(critical)], optional }));
       },
     },
   };

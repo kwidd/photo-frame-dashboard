@@ -6,10 +6,12 @@
 // The build replaces both placeholders (see vite.config.js); in dev they stay as plain strings.
 const BUILD_ID = '__BUILD_ID__';
 const PRECACHE_RAW = '__PRECACHE__';
+// critical: the shell (/, hashed JS and CSS, fonts), installed atomically.
+// optional: icons and manifest, best effort, so losing one never costs the offline shell.
 
 export const CACHE_PREFIX = 'companion-shell-';
 export const CACHE_NAME = CACHE_PREFIX + BUILD_ID;
-export const PRECACHE = Array.isArray(PRECACHE_RAW) ? PRECACHE_RAW : [];
+export const PRECACHE = Array.isArray(PRECACHE_RAW?.critical) ? PRECACHE_RAW : { critical: [], optional: [] };
 
 function isTodoist(url) {
   const host = new URL(url).hostname;
@@ -19,25 +21,36 @@ function isTodoist(url) {
 // Cache-first for the shell. Rejects when the network fails and nothing is cached: an empty 200
 // would render as a broken-but-successful page.
 export async function assetStrategy(request, cacheApi) {
-  if (request.method !== 'GET' || isTodoist(request.url)) return fetch(request);
+  if (request.method !== 'GET' || isTodoist(request.url) || new URL(request.url).origin !== self.location.origin) {
+    return fetch(request);
+  }
   const cache = await cacheApi.open(CACHE_NAME);
   const hit = await cache.match(request);
   if (hit) return hit;
   const response = await fetch(request);
-  if (response && response.ok) await cache.put(request, response.clone());
+  if (response && response.ok) {
+    try { await cache.put(request, response.clone()); } catch { /* the good response still goes out */ }
+  }
   return response;
+}
+
+const reloadRequest = (u) => new Request(new URL(u, self.location.origin), { cache: 'reload' });
+
+// `reload` bypasses the HTTP cache so a stale / cannot pair old asset names with a new cache version.
+export async function installShell(cacheApi, critical = PRECACHE.critical, optional = PRECACHE.optional) {
+  const c = await cacheApi.open(CACHE_NAME);
+  await c.addAll(critical.map((u) => reloadRequest(u)));
+  await Promise.allSettled(optional.map((u) => c.add(reloadRequest(u))));
 }
 
 export async function cleanupOldCaches(cacheApi) {
   const names = await cacheApi.keys();
-  await Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => cacheApi.delete(n)));
+  await Promise.all(names.filter((n) => n.startsWith(CACHE_PREFIX) && n !== CACHE_NAME).map((n) => cacheApi.delete(n)));
 }
 
 if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWorkerGlobalScope) {
   self.addEventListener('install', (event) => {
-    event.waitUntil(
-      caches.open(CACHE_NAME).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()),
-    );
+    event.waitUntil(installShell(caches).then(() => self.skipWaiting()));
   });
   self.addEventListener('activate', (event) => {
     event.waitUntil(cleanupOldCaches(caches).then(() => self.clients.claim()));
