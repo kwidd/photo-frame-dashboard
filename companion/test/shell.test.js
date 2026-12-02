@@ -52,10 +52,10 @@ describe('shell routing', () => {
     expect(s.cache.store[TOKEN_KEY]).toBe('tok'); // kept, not wiped
   });
 
-  test('the shop route shows an obvious placeholder (meal/:id is wired in Task 9)', async () => {
+  test('the shop route renders the grocery view (Task 11 replaced the placeholder)', async () => {
     const s = setup();
     await s.shell.go('shop');
-    expect(s.root.textContent).toMatch(/not built yet/i);
+    expect(s.root.querySelector('[data-category], [data-empty]')).not.toBeNull();
   });
 
   test('the week route renders the week and a three-item tab bar', async () => {

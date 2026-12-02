@@ -1,0 +1,76 @@
+// Shop view: the grocery list split into "buy now" and "buy closer to the day". Rows tick off instantly
+// from a local queue (never the network). All Todoist-sourced text (item names, labels, categories) is escaped.
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const FILTERS = [['all', 'All'], ['costco', 'Costco'], ['market', 'Market']];
+
+// How long the oldest unsynced tick has been waiting. The clock can run backwards (DST, a manual change,
+// NTP) and a stored timestamp can be corrupt, so a negative, NaN or non-number age is clamped here, where the
+// string is built: it is never shown as such. Returns '' when there is nothing sensible to say.
+function ageText(queue, now) {
+  let ms;
+  try { ms = queue.ageMs(now); } catch { return ''; }
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '';
+  const min = Math.floor(Math.max(0, ms) / 60000);
+  if (min < 1) return ' Oldest: just now.';
+  if (min < 60) return ` Oldest: ${min} min ago.`;
+  const h = Math.floor(min / 60);
+  return h < 48 ? ` Oldest: ${h} h ago.` : ` Oldest: ${Math.floor(h / 24)} days ago.`;
+}
+
+function pendingCount(queue) {
+  try { const l = queue.list(); return Array.isArray(l) ? l.length : 0; } catch { return 0; }
+}
+
+// onToggle(id) must record the tick and return true if it was persisted, false if storage refused.
+export function renderShop(container, { list, queue, now = Date.now(), store = 'all', stale = false, onToggle, onStoreChange } = {}) {
+  draw(container, { list, queue, now, store, stale, onToggle, onStoreChange }, '');
+}
+
+function draw(container, opts, notice) {
+  const { list, queue, now, store, onToggle, onStoreChange } = opts;
+  const buyNow = Array.isArray(list && list.buyNow) ? list.buyNow : [];
+  const buyLater = Array.isArray(list && list.buyLater) ? list.buyLater : [];
+  const ticked = (id) => { try { return queue.has(id) === true; } catch { return false; } };
+
+  // Fresh items carry "Day · Meal"; pantry and household items have no label and show none.
+  const row = (item) => {
+    const badge = store === 'all' && item.store === 'costco' ? '<span class="shop-store" data-store>Costco</span>' : '';
+    const label = item.label ? `<span class="shop-label" data-label>${esc(item.label)}</span>` : '';
+    return `<li><button type="button" class="shop-row" data-item="${esc(item.id)}" aria-pressed="${ticked(item.id)}"><span class="tick" aria-hidden="true"></span><span class="shop-text"><span class="shop-name">${esc(item.name)}</span>${label}</span>${badge}</button></li>`;
+  };
+  const cats = buyNow.map((c) => `<section class="shop-cat" data-category="${esc(c.category)}"><h2>${esc(c.category)}</h2><ul class="shop-list">${(c.items || []).map(row).join('')}</ul></section>`).join('');
+  const later = buyLater.length
+    ? `<section class="shop-later" data-later><h2>Buy closer to the day</h2><p class="shop-later-note">Fresh items for later in the week. Pick them up nearer the day.</p><ul class="shop-list">${buyLater.map(row).join('')}</ul></section>`
+    : '';
+  const empty = !buyNow.length && !buyLater.length ? '<p class="empty" data-empty>Nothing left to buy.</p>' : '';
+  const filters = FILTERS.map(([id, name]) => `<button type="button" class="shop-filter" data-filter="${id}" aria-pressed="${store === id}">${name}</button>`).join('');
+
+  const n = pendingCount(queue);
+  const unsynced = n > 0
+    ? `<p class="banner shop-unsynced" data-unsynced role="status">${n} ${n === 1 ? 'check is' : 'checks are'} not synced to Todoist. They live only on this phone.${ageText(queue, now)}</p>`
+    : '';
+
+  container.innerHTML = `<div class="shop"><div class="shop-filters" role="group" aria-label="Store">${filters}</div>${
+    opts.stale ? '<p class="banner" role="status">Showing the saved list. Could not reach Todoist.</p>' : ''}${
+    unsynced}${notice ? `<p class="banner" role="alert">${notice}</p>` : ''}${empty}${cats}${later}</div>`;
+
+  container.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
+    if (typeof onStoreChange === 'function') onStoreChange(b.dataset.filter);
+  }));
+  container.querySelectorAll('[data-item]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.item;
+    const wasTicked = ticked(id);
+    const name = esc(b.querySelector('.shop-name').textContent);
+    // Only an explicit success counts as saved. A refused write is said out loud, never drawn as done.
+    const ok = typeof onToggle === 'function' ? onToggle(id) : false;
+    let message = '';
+    if (ok === false || typeof onToggle !== 'function') {
+      message = wasTicked
+        ? `Could not un-tick ${name}: this phone refused to save the change (private window or blocked site data). It still shows as ticked, so check whether you still need it.`
+        : `Could not save the tick for ${name}: this phone refused to store it (private window or blocked site data). It is not ticked and will not be remembered.`;
+    }
+    draw(container, opts, message);
+    const again = [...container.querySelectorAll('[data-item]')].find((x) => x.dataset.item === id);
+    if (again) again.focus();
+  }));
+}

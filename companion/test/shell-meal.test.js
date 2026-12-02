@@ -43,15 +43,16 @@ describe('meal route', () => {
   });
 
   test('a stale meal paint cannot overwrite a newer route', async () => {
-    let release;
-    const slow = { ...client, listTasks: () => new Promise((r) => { release = () => r(tasks); }) };
+    const releases = [];
+    const slow = { ...client, listTasks: () => new Promise((r) => { releases.push(() => r(tasks)); }) };
     const s = boot(slow);
     const first = s.shell.go('meal/t1');
     await new Promise((r) => setTimeout(r, 0));
     const second = s.shell.go('shop');
-    release();
+    await new Promise((r) => setTimeout(r, 0));
+    releases.forEach((r) => r());
     await Promise.all([first, second]);
-    expect(s.root.textContent).toMatch(/shop view is not built yet/i);
+    expect(s.root.querySelector('[data-empty]')).not.toBeNull();
     expect(s.root.querySelector('h1')).toBeNull();
   });
 

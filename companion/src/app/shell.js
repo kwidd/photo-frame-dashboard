@@ -1,12 +1,18 @@
 // Hash router plus tab bar. Routes: week, meal/:id, shop, setup. Dependencies are injectable.
 import * as defaultCache from '../store/cache.js';
 import { createClient as defaultCreateClient, TodoistAuthError } from '../todoist/client.js';
+import * as defaultQueue from '../store/queue.js';
 import { loadWeek } from '../model/week.js';
+import { loadGroceryTasks } from '../model/projects.js';
+import { groupList } from '../grocery/group.js';
 import { renderWeek } from '../views/week.js';
 import { renderReading, renderStep } from '../views/meal.js';
+import { renderShop } from '../views/shop.js';
+import '../css/shop.css';
 import { renderSetup } from './setup.js';
 
 export const TOKEN_KEY = 'token';
+export const GROCERY_CACHE_KEY = 'grocery';
 const TABS = [['week', 'Week'], ['cook', 'Cook'], ['shop', 'Shop']];
 
 export function normaliseRoute(route) {
@@ -16,7 +22,7 @@ export function normaliseRoute(route) {
   return 'week';
 }
 
-export function mountShell(root, { onRoute = () => {}, cache = defaultCache, createClient = defaultCreateClient, today } = {}) {
+export function mountShell(root, { onRoute = () => {}, cache = defaultCache, createClient = defaultCreateClient, queue = defaultQueue, today } = {}) {
   root.innerHTML = '<main class="view"></main><nav class="tabs"></nav>';
   const view = root.querySelector('main');
   const tabs = root.querySelector('nav');
@@ -25,6 +31,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   // Step position per meal id, for this mount only: view state, never cached or queued. A repaint (cached
   // then fresh) keeps the cook where they were.
   const cooking = new Map();
+  let shopStore = 'all'; // the store filter, view state for this mount only
   let rejectedToken = null; // the token Todoist refused; do not refetch with it until it changes
 
   const drawTabs = (route) => {
@@ -83,12 +90,54 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
           view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
         }
       }
-    } else {
-      const p = document.createElement('p');
-      p.className = 'placeholder';
-      p.textContent = `${route} view is not built yet.`; // route is user-controlled; never innerHTML
-      view.replaceChildren(p);
+    } else if (route === 'shop') {
+      await goShop(token, mine, requested);
     }
+  }
+
+  // Slim, because only these fields feed the list; the cache is the offline fallback in the shop.
+  const slimTask = (t) => ({ id: t.id, content: t.content, description: t.description, labels: t.labels, sectionName: t.sectionName ?? null });
+
+  async function goShop(token, mine, requested) {
+    const client = createClient({ token });
+    const when = today || new Date();
+    let tasks;
+    let stale = false;
+    let meals = [];
+    try {
+      // loadWeek falls back to its own cache when offline, so meals (for the day-and-meal labels) survive either way.
+      const [week, fresh] = await Promise.all([
+        loadWeek({ client, cache, today: when }).then((w) => { meals = w.days.flatMap((d) => d.meals); return w; }),
+        loadGroceryTasks({ client }),
+      ]);
+      tasks = fresh.map(slimTask);
+      cache.write(GROCERY_CACHE_KEY, tasks); // a refused write only costs the offline fallback
+    } catch (err) {
+      if (mine !== seq) return;
+      if (err instanceof TodoistAuthError) {
+        rejectedToken = token;
+        onRoute('setup');
+        showSetup('Todoist rejected the saved token. Please sign in again.');
+        return;
+      }
+      const hit = cache.read(GROCERY_CACHE_KEY);
+      if (!hit || !Array.isArray(hit.value)) {
+        view.innerHTML = '<p class="banner" role="alert">Something went wrong loading the grocery list.</p><button type="button" data-retry>Try again</button>';
+        view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
+        return;
+      }
+      tasks = hit.value;
+      stale = true;
+    }
+    if (mine !== seq) return;
+    // Ticks never touch the network: the queue is local, and the only thing waiting on it is the redraw.
+    const paint = () => renderShop(view, {
+      list: groupList({ tasks, meals, today: when, store: shopStore }),
+      queue, now: Date.now(), store: shopStore, stale,
+      onToggle: (id) => (queue.has(id) ? queue.remove(id) : queue.add({ taskId: id, op: 'complete' })),
+      onStoreChange: (s) => { shopStore = s; paint(); },
+    });
+    paint();
   }
 
   function drawMeal(week, id) {
