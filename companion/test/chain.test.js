@@ -85,6 +85,14 @@ describe('chainEdges: real sentence shapes', () => {
     expect(chainEdges(meals)).toEqual([]);
   });
 
+  test('a tonight-only line is not an explicit target, so it still falls through to word overlap', () => {
+    const meals = [
+      meal('g1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: 'Saffron lamb hash, 2 dinners tonight' })),
+      meal('g2', 'Saffron lamb hash', '2026-12-03T12:00:00', recipe()),
+    ];
+    expect(chainEdges(meals)).toEqual([{ fromId: 'g1', toId: 'g2', kind: 'cooks-double', note: expect.any(String) }]);
+  });
+
   test('"tomorrow" resolves to the day after the source', () => {
     expect(chainEdges(WEEK)).toContainEqual({ fromId: 'r4', toId: 'r5', kind: 'cooks-double', note: expect.any(String) });
   });
