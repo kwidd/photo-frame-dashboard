@@ -417,3 +417,30 @@ that moment is deliberate.
 | Replan cost or latency | Only genuine replanning goes to the cloud; mechanical edits stay local |
 | Unknown spec version reaches the cloud | Worker refuses to repair and says why |
 | No CSA email access from the cloud | Reason from what the latest plan recorded about the box |
+
+---
+
+## Amendments made during execution
+
+**Step mode shows an eater note only when the step itself carries one.** The
+"recipe format contract" section above says step mode "falls back to the
+recipe-level variant paragraph" when a step carries none. That was wrong and
+the implementation deliberately does the opposite.
+
+Rendering every live dinner showed the note block appearing on *every* step of
+*every* recipe, because the recipe-level variant is the same text on all of
+them. A block that appears on every screen becomes wallpaper, and the notes
+that matter are the step-specific ones — "set a smaller serving aside now,
+before the sauce" is time-critical and cannot be undone once the sauce is in.
+Repetition is how that gets missed. No information is lost: the recipe-level
+variants render in the reading view, one tap away.
+
+**`queue.add` and `queue.remove` return a boolean**, not `void`. A refused
+storage write must be visible: the queue is the only record a check-off
+exists, so a silent refusal loses the owner's work in exactly the situation
+the offline design protects.
+
+**The Todoist API is `api/v1`, not REST v2.** See the plan's Amendment: v2
+returns 410 Gone. List endpoints return `{results, next_cursor}`, `due.date`
+is a date-only string *or* a floating datetime, and `checked` is the
+completion flag.

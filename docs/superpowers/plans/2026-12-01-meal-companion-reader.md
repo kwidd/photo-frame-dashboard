@@ -898,3 +898,16 @@ plan's static-asset-only deployment stands — no Worker read proxy. A preflight
 `OPTIONS` with an `Origin` header returns that origin in
 `access-control-allow-origin` and permits `Authorization`. The browser probe
 that failed earlier was a container artifact, not a CORS rejection.
+
+## Amendment, 2026-12-02 — superseded task text
+
+Three pieces of task text were superseded by rulings during execution and are
+recorded here so a later reader does not reinstate them:
+
+- **Task 10's `falls back to the recipe-level variant when the step carries
+  none`** is reversed: step mode shows a note only when the step itself
+  carries one. See the spec's Amendments for why.
+- **Task 6's `queue.add(...) -> void` and `queue.remove(taskId) -> void`**
+  both return a boolean, so a refused storage write is visible.
+- **Task 1's `RawTask is Todoist REST v2's task shape`** is superseded by the
+  api/v1 Amendment above.
