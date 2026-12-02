@@ -52,6 +52,69 @@ describe('chainEdges', () => {
   });
 });
 
+// Shapes of real chain lines: Makes is prose with a day reference, not a dish name; Uses carries
+// the source dish's long title. All dishes here are invented.
+describe('chainEdges: real sentence shapes', () => {
+  const WEEK = [
+    meal('r1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight + lamb for Thursday\'s hash + two small servings' })),
+    meal('r2', 'Plain rice', '2026-12-02T12:00:00', recipe({ makes: '2 dinners + one small serving' })),
+    meal('r3', 'Leftovers: Lamb Barley Hash', '2026-12-03T12:00:00', recipe({ usesLeftoversFrom: 'Saffron Lamb with Herbed Barley & Roast Carrots' })),
+    meal('r4', 'Fish tacos', '2026-12-04T12:00:00', recipe({ makes: '2 dinners tonight + fish for tomorrow' })),
+    meal('r5', 'Leftovers: Fish bowl', '2026-12-05T12:00:00', recipe()),
+  ];
+
+  test('a prose Makes line with a weekday reference resolves to that day\'s meal', () => {
+    expect(chainEdges(WEEK)).toContainEqual(
+      { fromId: 'r1', toId: 'r3', kind: 'cooks-double', note: expect.stringContaining('Thursday') });
+  });
+
+  test('"tonight" in a Makes line is the source night itself, so it never makes a target', () => {
+    const edges = chainEdges([WEEK[0] && meal('t1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight' })), WEEK[1]]);
+    expect(edges).toEqual([]);
+  });
+
+  test('"tomorrow" resolves to the day after the source', () => {
+    expect(chainEdges(WEEK)).toContainEqual({ fromId: 'r4', toId: 'r5', kind: 'cooks-double', note: expect.any(String) });
+  });
+
+  test('a Uses line carrying the source long title matches by title prefix', () => {
+    const meals = [
+      meal('p1', 'Saffron lamb', '2026-12-01T12:00:00', recipe()),
+      meal('p2', 'Leftovers: Lamb Barley Hash', '2026-12-03T12:00:00', recipe({ usesLeftoversFrom: 'Saffron Lamb with Herbed Barley & Roast Carrots' })),
+    ];
+    expect(chainEdges(meals)).toEqual([{ fromId: 'p1', toId: 'p2', kind: 'remix', note: expect.any(String) }]);
+  });
+
+  test('a Uses line with a weekday resolves to an earlier meal on that day', () => {
+    const meals = [
+      meal('u1', 'Soup', '2026-12-01T12:00:00', recipe()),
+      meal('u2', 'Toast', '2026-12-02T12:00:00', recipe()),
+      meal('u3', 'Pie', '2026-12-04T12:00:00', recipe({ usesLeftoversFrom: 'leftover from the Tuesday dinner' })),
+    ];
+    expect(chainEdges(meals)).toEqual([{ fromId: 'u1', toId: 'u3', kind: 'remix', note: expect.any(String) }]);
+  });
+
+  test('a weekday that is not later than the source yields no edge, silently', () => {
+    const meals = [
+      meal('v1', 'Soup', '2026-12-03T12:00:00', recipe({ makes: 'extra for Tuesday\'s lunch' })),
+      meal('v2', 'Toast', '2026-12-01T12:00:00', recipe()),
+    ];
+    expect(chainEdges(meals)).toEqual([]);
+  });
+
+  test('a weekday with no meal that day yields no edge', () => {
+    const meals = [meal('w1', 'Soup', '2026-12-01T12:00:00', recipe({ makes: 'extra for Saturday\'s lunch' }))];
+    expect(chainEdges(meals)).toEqual([]);
+  });
+
+  test('never throws on non-string chain fields or a non-array', () => {
+    const odd = [{ id: 'o', title: 't', date: new Date(2026, 11, 1), recipe: { makes: 5, usesLeftoversFrom: {} } }];
+    expect(chainEdges(odd)).toEqual([]);
+    expect(chainEdges('nope')).toEqual([]);
+    expect(brokenBy({}, 'x', 'moved')).toEqual([]);
+  });
+});
+
 describe('brokenBy', () => {
   test('removing the source night reports the dependent edge as broken', () => {
     expect(brokenBy(MEALS, 'm1', 'removed').map((e) => e.toId)).toEqual(['m3']);
