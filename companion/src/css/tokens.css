@@ -1,0 +1,16 @@
+:root {
+  --paper: #F7F6F4;
+  --card: #FFFFFF;
+  --ink: #17161A;
+  --ink-2: #56534D;
+  --rule: #E3E0DA;
+  --primary: #0F5E55;
+  --deferred: #B4500F;
+  --cook-ground: #17161A;
+  --cook-primary: #7FD4BD;
+  --tap: 44px;
+  --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  --gutter: 16px;
+  --radius: 12px;
+}
