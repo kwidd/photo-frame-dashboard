@@ -9,30 +9,102 @@ It exists because Todoist is a good place to *keep* a meal plan and a poor place
 *read* one: a recipe arrives as one long plain-text task description, and a grocery
 list arrives as a flat set of bare strings.
 
-## It never writes to Todoist
+## The only thing it can change in Todoist is a dinner's date
 
 This is the single most important fact about this app, so it comes first.
 
-Every request it makes is a `GET`. There is no code path that calls Todoist with any
-other method — no create, no update, no complete, no delete. It cannot move a task,
-rename a project or tick anything off in Todoist, by accident or otherwise.
+By default it writes nothing at all: every request is a `GET`. One capability can be
+turned on, by hand, on the device, and it is the only one:
 
-Ticking an item off the grocery list is therefore **local to the phone**. The tick is
-written to a queue in that browser's own storage and nothing sends it anywhere. The
-app says so on screen: a banner counts the unsynced checks and says they live only on
-this phone. That queue is deliberately never drained. Writing back to shared household
-projects is a separate piece of work that is not in this app.
+- It is **off until someone turns it on**, on the Settings screen (linked from the week),
+  and a fresh install starts off. Nothing else in the app can turn it on.
+- With it on, the app can **set or clear the due date of a task in `Meals`**. That is the
+  whole vocabulary — one verb, in one module (`src/todoist/write.js`). There is no create,
+  no delete, no complete, no rename, no move between projects or sections, and deliberately
+  no general-purpose update.
+- Nothing is written until the exact change has been **shown on screen and approved**: which
+  dishes move, to which nights, and which lose their night. Discard writes nothing.
+- A night whose date changed in Todoist since that preview was drawn is **left alone**, and
+  the app says which ones it left, rather than overwriting someone else's edit.
+- The only task ids it is ever handed are this week's dinners, so nothing in the
+  `Grocery List` project is written to by any path.
+
+The next section describes the one feature that uses this. Leave the toggle off and the app
+is a reader: an approved repair writes nothing and says on screen that it was not allowed to.
+
+Ticking an item off the grocery list is **local to the phone**, toggle or no toggle. The
+tick is written to a queue in that browser's own storage and nothing sends it anywhere.
+The app says so on screen: a banner counts the unsynced checks and says they live only on
+this phone. That queue is deliberately never drained. Writing ticks back to shared
+household projects is a separate piece of work that is not in this app.
 
 Practical consequences, so none of them is a surprise:
 
 - Checking something off here does **not** check it off for anyone else.
 - Checking it off in the Todoist app does not un-tick it here; the next successful
   refresh simply forgets the local tick, because the item is already gone from the list.
-- Nothing here can damage the shared projects. Point it at a household's real data
-  without ceremony.
+- With the toggle off, nothing here can damage the shared projects. Point it at a
+  household's real data without ceremony.
 
 It also does not plan anything. It has no opinion about what should be for dinner; it
-reads what is already there.
+re-dates what is already there.
+
+## Replanning a night
+
+One dinner did not happen. This feature works out the mechanical consequence and, with
+the capability above turned on, applies it to the dates in `Meals`.
+
+**What it decides.** From the recipe text it already parses, it knows which later dinners
+depend on this one — a dish cooked double for Thursday, a remix of tonight's leftovers —
+and it follows those links onwards, not just one step. It then works out where each
+affected dish slides to, which other dinner that displaces, and which dinners end up with
+no night at all. It will not move a night that is already past, will not date anything
+outside the current Monday–Sunday week, and will not put two dinners on one night; the
+preview lists those three checks and whether each held. It also shows what the change
+means for the shopping: what is still needed, what was already bought and is now
+stranded, and what had not been bought yet and can wait for a later week.
+
+**What it does not decide.** It has no opinion about food. It does not choose a
+replacement dinner and does not add anything to the week: where a dish cannot be given a
+night, it says so and leaves that dish with no date rather than inventing one, and the
+night the skipped dish came from is simply left empty. It reads no variant or per-eater
+part of a recipe and makes no judgement about what anyone should eat. It is arithmetic on
+the week's dates, nothing more — the judgement stays with the person reading the preview,
+which is why approval is a separate, deliberate tap.
+
+**The planner is not updated.** The week in `Meals` is produced by a separate planning
+system, and telling that system a night changed needs a Worker endpoint **that does not
+exist yet**. So after a successful change the app says, on screen, that the Todoist change
+stands but the planner has not been told, and next week's plan will not know about this.
+Until that endpoint is built, assume anything you repair here has to be mentioned to
+whoever runs the plan.
+
+**One path has never been run against the real Todoist API.** Taking a dish's night away
+(every "loses its night" line in a preview) is implemented as `due_string: 'no date'`, and
+that is marked `UNVERIFIED` in `src/todoist/write.js` on purpose: Todoist's documentation
+does not say how to clear a due date on a task update, and every test in this repository
+mocks `fetch`, so no test can tell you whether it works. Setting a date is the ordinary,
+documented field. If a hold fails, the app reports that dish as not changed and changes
+nothing else about it — but you should know, before turning the toggle on, that this half
+of the feature is unproven.
+
+**So the first real write is done deliberately, with the owner watching**, in this order,
+stopping at the first surprise:
+
+1. Approve a repair whose only change is one night losing its date.
+2. Confirm it in the Todoist app.
+3. Put the date back by hand.
+4. Then approve a two-night shuffle.
+
+Every change is reversible by setting the date back by hand, which is the other reason
+this feature only ever touches dates.
+
+**Turning it off again.** Settings → untick *Allow this app to change my Todoist plan*.
+The setting lives in that browser's `localStorage` under `writes-enabled`, on that device
+only, so it is per device and per person: turning it on on one phone does not turn it on
+anywhere else, and clearing the site's data turns it off. While it is off, an approved
+repair writes nothing and the app says plainly that it is not allowed to change the plan.
+Do not deploy this app with the toggle on by default.
 
 ## What it needs in Todoist
 
@@ -104,8 +176,10 @@ Todoist, never logged, and never leaves the device otherwise. There is no server
 component holding it.
 
 A Todoist API token is full-scope: it can read and write everything in that account.
-This app only reads, but anything that achieved script execution on the deploying origin
-could read the token out of storage and then write. So:
+This app reads, and with the write capability turned on can change a dinner's due date and
+nothing else — but anything that achieved script execution on the deploying origin could
+read the token out of storage and then do anything that token can do, whatever this app
+restricts itself to. The toggle is a guard on this app's own behaviour, not on the token. So:
 
 - **Deploy to an origin you control and do not share with anything else.** Do not put
   this on a host that serves other people's content from the same origin.
@@ -172,12 +246,13 @@ though the data were empty.
 ## Layout
 
 ```
-src/todoist/   read-only api/v1 client; GET only, follows cursors
+src/todoist/   api/v1 client (GET only, follows cursors) and the one write verb, guarded
 src/model/     week and project lookups; cache-first, Todoist wins on refresh
 src/recipe/    the plain-text recipe parser and chain-edge detection
 src/grocery/   provenance, the one food vocabulary (aisle + freshness), grouping
+src/replan/    the mechanical repair, its grocery delta, and applying an approved repair
 src/store/     eviction-tolerant localStorage cache and the local tick queue
-src/views/     week, meal (reading + step mode), shop
+src/views/     week, meal (reading + step mode), shop, replan preview, outcome, settings
 src/app/       hash router, tab bar, setup screen, install prompt
 scripts/       the live-contract smoke test
 ```

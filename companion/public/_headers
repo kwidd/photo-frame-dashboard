@@ -2,9 +2,9 @@
 # Vite copies public/ into dist/ verbatim, so this file ships as dist/_headers.
 #
 # Defence in depth for an origin that holds a full-scope Todoist API token in localStorage. The app
-# performs no Todoist writes, but the token in storage can: anything that got script execution on
-# this origin could read it and write to the household's shared projects. These headers remove the
-# easy routes to that.
+# itself can only ever change a dinner's due date, and only with its write capability turned on; the
+# token in storage can do everything else, so anything that got script execution on this origin could
+# read it and write to the household's shared projects. These headers remove the easy routes to that.
 #
 # Verified against the app's whole network surface:
 #   script   dist/assets/main-*.js, dist/sw.js            same origin   -> default-src 'self'

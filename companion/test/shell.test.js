@@ -194,8 +194,8 @@ describe('notices look different from failures', () => {
 
   test('every banner in the app declares which kind it is', async () => {
     const { readFileSync, readdirSync } = await import('node:fs');
-    const files = ['views/week.js', 'views/shop.js', 'views/meal.js', 'views/replan.js', 'views/applied.js', 'app/shell.js', 'app/setup.js'];
-    expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['applied.js', 'meal.js', 'replan.js', 'shop.js', 'week.js']);
+    const files = ['views/week.js', 'views/shop.js', 'views/meal.js', 'views/replan.js', 'views/applied.js', 'views/settings.js', 'app/shell.js', 'app/setup.js'];
+    expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['applied.js', 'meal.js', 'replan.js', 'settings.js', 'shop.js', 'week.js']);
     for (const f of files) {
       const src = readFileSync(`${process.cwd()}/src/${f}`, 'utf8');
       // Both spellings: markup strings (class="banner ...") and any string literal starting with
@@ -308,11 +308,24 @@ describe('the deployed security headers', () => {
 describe('the README', () => {
   const read = async (p) => (await import('node:fs')).readFileSync(`${process.cwd()}/${p}`, 'utf8');
 
-  test('states that the app never writes, and that the queue is never drained', async () => {
+  // The README's loudest claim used to be that the app never writes. It can now change a dinner's
+  // due date, so this pins the claims that replaced it: a reader deciding whether to allow that is
+  // entitled to each of them, and none may quietly fall out of the file.
+  test('states that writing is off by default, approved first, and limited to dates', async () => {
     const md = await read('README.md');
-    expect(md).toMatch(/never writes/i);
     expect(md).toMatch(/\bGET\b/);
+    expect(md).toMatch(/off until someone turns it on/i);
+    expect(md).toMatch(/due date/i);
+    expect(md).toMatch(/shown on screen and approved/i);
     expect(md).toMatch(/never drained/i);
+  });
+
+  test('says the planner is not updated, and that clearing a date is unverified', async () => {
+    const md = await read('README.md');
+    expect(md).toMatch(/planner is not updated/i);
+    expect(md).toMatch(/does not\s+exist yet/i); // the file wraps, so the claim may straddle a newline
+    // R-N: every hold in the feature rides on an undocumented field, and the file must say so.
+    expect(md).toContain('UNVERIFIED');
   });
 
   test('names the three Todoist names the app resolves by, and where the token lives', async () => {

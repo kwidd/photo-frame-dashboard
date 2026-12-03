@@ -1,4 +1,4 @@
-// Hash router plus tab bar. Routes: week, meal/:id, replan/:id, shop, setup. Dependencies are injectable.
+// Hash router plus tab bar. Routes: week, meal/:id, replan/:id, shop, settings, setup. Dependencies are injectable.
 import * as defaultCache from '../store/cache.js';
 import { createClient as defaultCreateClient, TodoistAuthError } from '../todoist/client.js';
 import * as defaultQueue from '../store/queue.js';
@@ -10,6 +10,7 @@ import { renderReading, renderStep, mealTitle } from '../views/meal.js';
 import { renderShop } from '../views/shop.js';
 import { renderReplan } from '../views/replan.js';
 import { renderApplied } from '../views/applied.js';
+import { renderSettings } from '../views/settings.js';
 import { repairFor } from '../replan/repair.js';
 import { deltaFor } from '../replan/delta.js';
 import { applyRepair } from '../replan/apply.js';
@@ -20,6 +21,8 @@ import { renderSetup } from './setup.js';
 
 export const TOKEN_KEY = 'token';
 export const GROCERY_CACHE_KEY = 'grocery';
+// The write capability. Absent means off, and only an exact `true` means on: see writesEnabled().
+export const WRITES_KEY = 'writes-enabled';
 const TABS = [['week', 'Week'], ['cook', 'Cook'], ['shop', 'Shop']];
 
 // Every meal the grocery list may date an item against: the seven days on screen, plus the meals
@@ -33,7 +36,7 @@ const datableMeals = (w) => [
 
 export function normaliseRoute(route) {
   const r = typeof route === 'string' ? route.replace(/^#\/?/, '') : '';
-  if (r === 'week' || r === 'shop' || r === 'setup') return r;
+  if (r === 'week' || r === 'shop' || r === 'settings' || r === 'setup') return r;
   if (/^(meal|replan)\/[^/]+$/.test(r)) return r;
   return 'week';
 }
@@ -52,6 +55,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   let rejectedToken = null; // the token Todoist refused; do not refetch with it until it changes
   let cookHref = '#week'; // Cook has no index of its own, so it goes to tonight's dinner
   let currentRoute = 'week';
+  let settingsSaveFailed = false; // storage refused the last change to the write capability
 
   const drawTabs = (route) => {
     const active = route.startsWith('meal/') ? 'cook' : (route.startsWith('replan/') ? 'week' : route);
@@ -143,6 +147,9 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       }
     } else if (route === 'shop') {
       await goShop(token, mine, requested);
+    } else if (route === 'settings') {
+      settingsSaveFailed = false; // a fresh visit, not the failure of the last tap
+      drawSettings();
     }
   }
 
@@ -250,6 +257,36 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     }
   }
 
+  // Permission to write, as stored. Strictly `true`: a stored string, number or object -- a
+  // half-written value, or anything another version of this app might leave behind -- is not
+  // permission, and an unreadable cache is not permission either. It fails closed.
+  const writesEnabled = () => {
+    try {
+      const hit = cache.read(WRITES_KEY);
+      return !!hit && hit.value === true;
+    } catch { return false; }
+  };
+
+  // renderSettings holds no state, so the stored value is re-read on every paint and the checkbox on
+  // screen is always what the writer would be given. The redraw after a tap happens only to show or
+  // clear the could-not-be-saved notice; on the ordinary path the checkbox is left alone, so the
+  // control the user just tapped keeps focus.
+  function drawSettings() {
+    renderSettings(view, {
+      allowWrites: writesEnabled(),
+      saveFailed: settingsSaveFailed,
+      onAllowWrites: (value) => {
+        // A falsy return is a refusal, as it is for the token: the setting is not stored, so the
+        // capability has not changed and the screen must not claim it has.
+        let ok;
+        try { ok = cache.write(WRITES_KEY, value === true); } catch { ok = false; }
+        const was = settingsSaveFailed;
+        settingsSaveFailed = !ok;
+        if (!ok || was) drawSettings();
+      },
+    });
+  }
+
   const showMissingMeal = () => {
     const p = document.createElement('p');
     p.className = 'banner banner-error';
@@ -283,7 +320,10 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
     let delta;
     try { delta = deltaFor({ repair, tasks: grocery.tasks, meals: datableMeals(week), queue }); } catch { delta = undefined; }
-    const writer = createWriter({ token });
+    // The capability, read when the consent screen is built: this is the one place the stored
+    // setting becomes the writer's `enabled`, and with it off setDueDate makes no request of any
+    // kind. Nothing here can turn it on.
+    const writer = createWriter({ token, enabled: writesEnabled() });
     const said = `${mealTitle(meal)} is not happening`;
     let applying = false;
 

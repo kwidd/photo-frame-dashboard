@@ -34,7 +34,7 @@ export function renderApplied(container, opts) {
   if (r.blocked || r.refused) {
     // Nothing was attempted, so the screen states only that, and names no failure of the repair.
     say('banner banner-warn', 'data-nothing-changed', 'status', r.blocked
-      ? 'This app is not allowed to change your Todoist plan, so nothing was changed.'
+      ? 'This app is not allowed to change your Todoist plan, so nothing was changed. Turn on “Allow this app to change my Todoist plan” in Settings, then approve this again.'
       : 'This plan cannot be applied, so nothing was changed.');
   } else {
     say('replan-reason', 'data-applied-list', null, applied.length

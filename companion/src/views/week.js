@@ -4,12 +4,18 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
 const SHORT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
+// The only route to the settings screen, which holds the switch that lets this app change Todoist.
+// It is here because the week is the one screen the tab bar always reaches -- and it is below, on
+// the failure path too, because a week that could not be loaded must not leave that switch
+// unreachable.
+const SETTINGS = '<p class="week-settings"><a href="#settings">Settings</a></p>';
+
 export function renderWeek(container, week) {
   if (week && week.unavailable) {
     // A failure is not an empty week: say what went wrong and draw no days.
-    container.innerHTML = week.unavailable === 'offline'
+    container.innerHTML = (week.unavailable === 'offline'
       ? '<p class="banner banner-error" role="alert">Could not reach Todoist and nothing is saved on this device yet.</p>'
-      : '<p class="banner banner-error" role="alert">Could not find the Meals project in Todoist.</p>';
+      : '<p class="banner banner-error" role="alert">Could not find the Meals project in Todoist.</p>') + SETTINGS;
     return;
   }
   const days = Array.isArray(week && week.days) ? week.days : [];
@@ -60,5 +66,5 @@ export function renderWeek(container, week) {
       problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>`
     : '';
 
-  container.innerHTML = `${banner}${noDinner}${empty}${shown.map(day).join('')}${notes}`;
+  container.innerHTML = `${banner}${noDinner}${empty}${shown.map(day).join('')}${notes}${SETTINGS}`;
 }
