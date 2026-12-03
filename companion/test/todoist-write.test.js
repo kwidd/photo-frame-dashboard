@@ -77,6 +77,21 @@ describe('createWriter', () => {
     expect(await mk({ due: null }).setDueDate({ taskId: 'a', date: D('2026-12-03'), expectedDate: null })).toEqual({ ok: true });
   });
 
+  test('null and omitted expectedDate are different: null still checks, omitted skips the read', async () => {
+    const methods = [];
+    const mk = (task) => createWriter({ token: 't', enabled: true, fetchImpl: async (url, opt) => {
+      methods.push((opt && opt.method) || 'GET');
+      return { ok: true, status: 200, json: async () => task };
+    } });
+    // null is a real expectation ("no due date"): a dated task is a collision, and nothing is written.
+    expect(await mk({ due: { date: '2026-12-02' } }).setDueDate({ taskId: 'a', date: D('2026-12-03'), expectedDate: null })).toEqual({ ok: false, reason: 'collision' });
+    expect(methods).toEqual(['GET']);
+    // omitted skips the check entirely: a POST with no preceding GET.
+    methods.length = 0;
+    expect(await mk({}).setDueDate({ taskId: 'a', date: D('2026-12-03') })).toEqual({ ok: true });
+    expect(methods).toEqual(['POST']);
+  });
+
   test('a failed read is classified and nothing is written', async () => {
     const methods = [];
     const w = createWriter({ token: 't', enabled: true, fetchImpl: async (url, opt) => {
