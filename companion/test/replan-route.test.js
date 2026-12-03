@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { mountShell, normaliseRoute, TOKEN_KEY } from '../src/app/shell.js';
+import { DINNER_SECTION } from '../src/model/week.js';
 import { renderReading } from '../src/views/meal.js';
 import { FIXTURES } from './fixtures/recipes.js';
 
@@ -33,13 +34,19 @@ describe('replan route', () => {
 
   test('the reading view offers a way to say tonight is not happening', () => {
     const el = document.createElement('div');
-    renderReading(el, { meal: { id: 'tue', title: 'Harbour Bean Tray', recipe: { ok: false, raw: 'x' } } });
+    renderReading(el, { meal: { id: 'tue', sectionName: DINNER_SECTION, title: 'Harbour Bean Tray', recipe: { ok: false, raw: 'x' } } });
     expect(el.querySelector('[data-not-happening]').getAttribute('href')).toBe('#replan/tue');
+  });
+
+  test('a meal that is not a dinner offers no replan link', () => {
+    const el = document.createElement('div');
+    renderReading(el, { meal: { id: 'lun', sectionName: 'Lunch', title: 'Soup', recipe: { ok: false, raw: 'x' } } });
+    expect(el.querySelector('[data-not-happening]')).toBeNull();
   });
 
   test('an id with awkward characters is encoded into the control', () => {
     const el = document.createElement('div');
-    renderReading(el, { meal: { id: 'a/b c', title: 'T', recipe: { ok: false, raw: 'x' } } });
+    renderReading(el, { meal: { id: 'a/b c', sectionName: DINNER_SECTION, title: 'T', recipe: { ok: false, raw: 'x' } } });
     expect(el.querySelector('[data-not-happening]').getAttribute('href')).toBe('#replan/a%2Fb%20c');
   });
 
@@ -61,7 +68,7 @@ describe('replan route', () => {
   test('a proposeRepair that throws shows a cannot-apply screen, not an exception', async () => {
     const s = setup({ proposeRepair: () => { throw new Error('boom'); } });
     await s.shell.go('replan/tue');
-    expect(s.root.querySelector('[data-problems]')).not.toBeNull();
+    expect(s.root.querySelector('[data-problems]').textContent).toMatch(/could not be worked out/i);
     expect(s.root.querySelector('[data-approve]')).toBeNull();
   });
 
@@ -91,16 +98,59 @@ describe('replan route', () => {
 
   test('a stale replan paint cannot overwrite a newer route', async () => {
     const releases = [];
-    const slow = { ...client, listTasks: () => new Promise((r) => { releases.push(() => r(tasks)); }) };
-    const s = setup({ client: slow });
-    const first = s.shell.go('replan/tue');
+    let first = true;
+    const slowOnce = { ...client, listTasks: () => (first ? (first = false, new Promise((r) => { releases.push(() => r(tasks)); })) : Promise.resolve(tasks)) };
+    let proposed = 0;
+    const s = setup({ client: slowOnce, proposeRepair: (a) => { proposed += 1; return { ok: false, problems: ['p'], moves: [], holds: [], checks: [], out: null }; } });
+    const stale = s.shell.go('replan/tue');
     await new Promise((r) => setTimeout(r, 0));
-    const second = s.shell.go('shop');
-    await new Promise((r) => setTimeout(r, 0));
+    await s.shell.go('replan/wed'); // the newer route paints
     releases.forEach((f) => f());
-    await Promise.all([first, second]);
-    expect(s.root.querySelector('[data-no-grocery]')).not.toBeNull(); // the shop, not the stale preview
-    expect(s.root.querySelector('[data-discard]')).toBeNull();
+    await stale;
+    expect(proposed).toBe(1); // the stale load never reached the repair
+    expect(s.root.querySelector('[data-said]').textContent).toMatch(/Flatbread Night/);
+  });
+
+  describe('the grocery part of the preview', () => {
+    const groceryClient = (listTasks) => ({
+      listProjects: async () => [{ id: 'p1', name: 'Meals' }, { id: 'p2', name: 'Grocery List' }],
+      listSections: async () => [{ id: 's1', name: 'Dinner' }],
+      listTasks,
+    });
+    const names = (root) => root.querySelector('.replan-groceries').textContent;
+
+    test('with no saved grocery cache the list is fetched, and its items appear', async () => {
+      const grocery = [{ id: 'g1', content: 'zzfetched', description: 'for: tue', labels: [], due: null, section_id: null }];
+      const s = setup({ client: groceryClient(async ({ projectId } = {}) => (projectId === 'p2' ? grocery : tasks)) });
+      await s.shell.go('replan/tue');
+      expect(names(s.root)).toMatch(/zzfetched/);
+      expect(s.root.querySelector('[data-grocery-unreadable]')).toBeNull();
+    });
+
+    test('when the grocery fetch fails, and nothing is cached, it says the list could not be read', async () => {
+      const c = groceryClient(async ({ projectId } = {}) => { if (projectId === 'p2') throw new Error('offline'); return tasks; });
+      const s = setup({ client: c });
+      await s.shell.go('replan/tue');
+      const note = s.root.querySelector('[data-grocery-unreadable]');
+      expect(note.textContent).toMatch(/grocery list could not be read/i);
+      expect(s.root.querySelector('[data-bucket]')).toBeNull(); // not an empty "None." section
+    });
+
+    test('a failed fetch falls back to the saved list and says it may be out of date', async () => {
+      const c = groceryClient(async ({ projectId } = {}) => { if (projectId === 'p2') throw new Error('offline'); return tasks; });
+      const s = setup({ client: c });
+      s.cache.store.grocery = [{ id: 'g1', content: 'zzcached', description: 'for: tue', labels: [], sectionName: null }];
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-grocery-stale]').textContent).toMatch(/saved copy/i);
+      expect(names(s.root)).toMatch(/zzcached/);
+      expect(s.root.querySelector('[data-bucket]')).not.toBeNull();
+    });
+
+    test('a grocery project that is not found is reported, not shown as empty', async () => {
+      const s = setup(); // the shared client has no Grocery List project
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-grocery-unreadable]')).not.toBeNull();
+    });
   });
 
   test('discard returns to the week and writes nothing', async () => {

@@ -1,6 +1,7 @@
 // Meal reading view: the whole recipe on one scrollable page, with ingredients to tick off as they are
 // gathered; and the cooking step mode, one step at a time. All recipe and task text came from Todoist and is escaped.
 import { normaliseItemName } from '../grocery/provenance.js';
+import { DINNER_SECTION } from '../model/week.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
 const dayName = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? ` on ${DAY.format(d)}` : '');
@@ -31,8 +32,8 @@ function facts(r) {
 
 export function renderReading(container, { meal, dependents = [], onStartCooking } = {}) {
   const recipe = (meal && meal.recipe) || { ok: false, raw: '' };
-  // Every meal can say it is not happening; the replan route works out whether that can be repaired.
-  const notHappening = meal && meal.id != null ? `<a class="not-happening" data-not-happening href="#replan/${encodeURIComponent(meal.id)}">This is not happening</a>` : '';
+  // Only a dinner can be re-planned, so only a dinner offers the way in; the repair works out whether it can be done.
+  const notHappening = meal && meal.id != null && meal.sectionName === DINNER_SECTION ? `<a class="not-happening" data-not-happening href="#replan/${encodeURIComponent(meal.id)}">This is not happening</a>` : '';
   const head = `${BACK}<h1 class="meal-h">${esc(mealTitle(meal))}</h1>${notHappening}`;
 
   if (!recipe.ok) {

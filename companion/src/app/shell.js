@@ -111,10 +111,20 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       const replan = route.startsWith('replan/');
       let mealId = route === 'week' ? null : route.slice(replan ? 7 : 5);
       try { if (mealId !== null) mealId = decodeURIComponent(mealId); } catch { /* hand-typed or stale hash: keep the raw id, it will not match a meal */ }
-      const draw = (w) => (mealId === null ? renderWeek(view, w) : (replan ? drawReplan(w, mealId, token) : drawMeal(w, mealId)));
+      const draw = (w) => (mealId === null ? renderWeek(view, w) : drawMeal(w, mealId));
       const paint = (w) => { if (mine !== seq) return; noteTonight(w); draw(w); };
+      // The replan preview is a consent screen, so it is drawn once, when both the week and the grocery
+      // list are known. A cached first paint would show the groceries as empty while they are unread.
+      const projects = replan ? findProjects(client) : undefined;
+      const grocery = replan ? readGrocery(client, projects) : null;
       try {
-        paint(await loadWeek({ client, cache, today: today || new Date(), onCached: paint }));
+        const w = await loadWeek({ client, cache, today: today || new Date(), onCached: replan ? undefined : paint, projects });
+        if (replan) {
+          const g = await grocery;
+          if (mine !== seq) return;
+          noteTonight(w);
+          drawReplan(w, mealId, token, g);
+        } else paint(w);
       } catch (err) {
         if (mine !== seq) return;
         if (err instanceof TodoistAuthError) {
@@ -244,9 +254,20 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     view.replaceChildren(p);
   };
 
+  // The grocery list for the replan preview: fetched, falling back to the saved copy, and never
+  // reported as empty when it was not read. Never rejects.
+  async function readGrocery(client, projects) {
+    try {
+      const fresh = await loadGroceryTasks({ client, projects });
+      if (fresh !== null) return { tasks: fresh.map(slimTask), state: 'fresh' };
+    } catch { /* fall through to the saved copy */ }
+    const saved = savedGrocery();
+    return saved ? { tasks: saved, state: 'stale' } : { tasks: [], state: 'unreadable' };
+  }
+
   // The replan preview: proposes, shows, and applies nothing. Approval and the ordered writes are
   // wired here later; the writer is built from the injectable factory so the real guard can be tested.
-  function drawReplan(week, id, token) {
+  function drawReplan(week, id, token, grocery) {
     if (week && week.unavailable) { renderWeek(view, week); return; }
     const days = Array.isArray(week && week.days) ? week.days : [];
     const meals = days.flatMap((d) => d.meals);
@@ -256,7 +277,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     try { repair = proposeRepair({ meals, changedId: id, today: today || new Date() }); } catch { repair = null; }
     if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
     let delta;
-    try { delta = deltaFor({ repair, tasks: savedGrocery() || [], meals: datableMeals(week), queue }); } catch { delta = undefined; }
+    try { delta = deltaFor({ repair, tasks: grocery.tasks, meals: datableMeals(week), queue }); } catch { delta = undefined; }
     const writer = createWriter({ token }); // held for the approval path; unused until then
     const title = mealTitle(meal);
     renderReplan(view, {
@@ -265,6 +286,23 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       onApprove: () => { /* applying the repair is not wired yet: nothing is written from this screen */ },
       onDiscard: () => { window.location.hash = '#week'; },
     });
+    // renderReplan states only what it is given, so an unread list is said here: an empty groceries
+    // section would read as "nothing to buy" when the list was never looked at.
+    const section = view.querySelector('.replan-groceries');
+    if (section && grocery.state !== 'fresh') {
+      const p = document.createElement('p');
+      p.className = 'banner banner-warn';
+      p.setAttribute('role', 'status');
+      if (grocery.state === 'unreadable') {
+        p.setAttribute('data-grocery-unreadable', '');
+        p.textContent = 'The grocery list could not be read, so this preview does not show what happens to your shopping. Check the Shop tab before applying.';
+        section.replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Groceries' }), p);
+      } else {
+        p.setAttribute('data-grocery-stale', '');
+        p.textContent = 'The grocery list could not be refreshed, so this uses the saved copy, which may be out of date.';
+        section.insertBefore(p, section.children[1] || null);
+      }
+    }
   }
 
   function drawMeal(week, id) {
