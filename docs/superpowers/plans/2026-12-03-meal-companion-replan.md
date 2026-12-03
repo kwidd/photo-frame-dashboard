@@ -803,6 +803,33 @@ git add companion/src/views/settings.js companion/src/app/shell.js companion/src
 git commit -m "feat(companion): default-off write capability toggle, settings screen, and replan docs"
 ```
 
+**Controller rulings on this task (these override the task text above where they differ):**
+
+- **R-L: `companion/src/views/applied.js` is also in this task's file list.** The task text was written
+  before Task 6 existed. The refusal sentence this task must extend is now at
+  `views/applied.js:37` — `This app is not allowed to change your Todoist plan, so nothing was
+  changed.` — not in `shell.js`. It already satisfies the `/not allowed to change/i` assertion but
+  contains no "settings", so the second assertion of the fourth test fails until you extend it to
+  name the screen. Extend that sentence where it lives; do not add a second refusal message
+  elsewhere, or the app will have two answers to the same question.
+- **R-M: the shell must pass the stored value into `createWriter` as `enabled`.** `shell.js:286`
+  currently calls `createWriter({ token })` with no `enabled`, which is why it defaults to false and
+  every approve today returns `'disabled'`. Read `writes-enabled` from the cache and pass it. The
+  fifth test only means something if the guard under test is the real one — if the shell keeps
+  building a writer that can never write, that test passes while proving nothing, which is the defect
+  class this plan has already had to fix three times.
+- **R-N: the README's new section must say the hold path is unverified against the live API.**
+  Clearing a due date is implemented as `due_string: 'no date'` and is marked UNVERIFIED in
+  `todoist/write.js`, because Todoist's docs do not document how to clear a date and every test here
+  mocks `fetch`. Every hold in this feature depends on it. A reader deciding whether to turn the
+  toggle on is entitled to know that the "mark a night as not happening" path has never been run
+  against the real API, so say so plainly in the same section, alongside the first-supervised-write
+  order. Do not soften it and do not remove the UNVERIFIED comment from the code.
+- **Rewriting "It never writes to Todoist" is not optional and not a separate commit.** It is the
+  README's first and loudest claim and this task makes it false. The replacement must say what is
+  true after this task: the app can change Todoist due dates, only with the toggle on, only after
+  showing the change for approval, and the toggle is off by default.
+
 ---
 
 ## First real write
