@@ -122,6 +122,67 @@ describe('repairFor', () => {
     expect(r.checks.every((c) => c.passed)).toBe(true);
   });
 
+  test('a dependent that still falls after its source stays put and displaces nothing', () => {
+    const meals = [
+      dinner('tue', 'Tikka cook', '2026-12-01', 'Makes two dinners: tonight plus Friday'),
+      dinner('wed', 'Pumpkin soup', '2026-12-02'),
+      dinner('fri', 'Tikka stew', '2026-12-04', null, 'Tikka cook'),
+      dinner('sat', 'Fennel roast', '2026-12-05'),
+    ];
+    const r = repairFor({ meals, changedId: 'tue', today: D('2026-12-01') });
+    expect(r.moves).toEqual([{ mealId: 'tue', title: 'Tikka cook', from: D('2026-12-01'), to: D('2026-12-02') }]);
+    expect(r.holds.map((h) => h.mealId)).toEqual(['wed']);
+    expect([...ids(r.moves), ...ids(r.holds)]).not.toContain('fri');
+    expect([...ids(r.moves), ...ids(r.holds)]).not.toContain('sat');
+  });
+
+  test('a gap chain whose source lands on the free night displaces nothing', () => {
+    const meals = [
+      dinner('tue', 'Tikka cook', '2026-12-01', 'Makes two dinners: tonight plus Friday'),
+      dinner('fri', 'Tikka stew', '2026-12-04', null, 'Tikka cook'),
+      dinner('sat', 'Fennel roast', '2026-12-05'),
+    ];
+    const r = repairFor({ meals, changedId: 'tue', today: D('2026-12-01') });
+    expect(ids(r.moves)).toEqual(['tue']);
+    expect(r.holds).toEqual([]);
+    expect(r.ok).toBe(true);
+  });
+
+  test('a dependent caught up by its source cascades onto the night after it', () => {
+    const meals = [
+      dinner('tue', 'Big roast', '2026-12-01', 'Makes two dinners: tonight plus Wednesday'),
+      dinner('wed', 'Roast hash', '2026-12-02', null, 'Big roast'),
+    ];
+    const r = repairFor({ meals, changedId: 'tue', today: D('2026-12-01') });
+    expect(r.moves.map((m) => m.to)).toEqual([D('2026-12-02'), D('2026-12-03')]);
+  });
+
+  test('a failing check makes the repair not ok but keeps the plan', () => {
+    const meals = [
+      dinner('tue', 'Tikka cook', '2026-12-01', 'Makes two dinners: tonight plus Wednesday'),
+      dinner('wed', 'Tikka stew', '2026-12-02', null, 'Tikka cook'),
+      dinner('thu', 'Fennel roast', '2026-12-03', 'Makes two dinners: tonight plus Friday'),
+      dinner('fri', 'Fennel salad', '2026-12-04', null, 'Fennel roast'),
+    ];
+    const r = repairFor({ meals, changedId: 'tue', today: D('2026-12-01') });
+    expect(r.ok).toBe(false);
+    expect(r.moves.length).toBe(2);
+    expect(r.holds.map((h) => h.mealId)).toEqual(['thu']);
+    expect(r.out).not.toBeNull();
+    expect(r.problems.join(' ')).toMatch(/Every chain still has its source cooked first/);
+  });
+
+  test('an inconsistency this repair did not touch does not block it', () => {
+    const meals = [
+      ...WEEK,
+      // Remix dated before its own source: already wrong in the data, and nothing here moves it.
+      dinner('sat', 'Fennel salad', '2026-12-05', null, 'Fennel roast'),
+      dinner('sun', 'Fennel roast', '2026-12-06'),
+    ];
+    const r = repairFor({ meals, changedId: 'tue', today: D('2026-12-01') });
+    expect(r.ok).toBe(true);
+  });
+
   test('a check that cannot pass says so instead of throwing', () => {
     // Holding Thursday's displaced dish strands Friday's remix, whose source is gone.
     const meals = [

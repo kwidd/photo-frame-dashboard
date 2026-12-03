@@ -63,8 +63,21 @@ function compute({ meals, changedId, today }) {
     hold(changed, 'Nothing depends on this dish, so it waits undated.');
   } else {
     const landing = new Map();
+    // Where each chain member's dish is cooked after the repair; unclamped, so a source pushed past
+    // Sunday still pushes its dependents.
+    const newDay = new Map([[changed.meal.id, addDays(changed.day, 1)]]);
     for (const e of chain) {
-      const to = addDays(e.day, 1);
+      let to = null;
+      if (e === changed) to = newDay.get(e.meal.id);
+      else {
+        // Leftovers keep, so a dependent that still falls after its source's new date stays put;
+        // only one that would now come first or on the same night has to follow the source.
+        const sources = edges.filter((x) => x.toId === e.meal.id && newDay.has(x.fromId)).map((x) => newDay.get(x.fromId));
+        const latest = sources.reduce((a, b) => (a > b ? a : b), null);
+        if (latest && latest >= e.day) to = addDays(latest, 1);
+      }
+      newDay.set(e.meal.id, to || e.day);
+      if (!to) continue;
       if (to > weekEnd) hold(e, 'It would land after the last day of the week.');
       else { moves.push({ mealId: e.meal.id, title: e.meal.title, from: e.day, to }); landing.set(key(to), e); finalDay.set(e.meal, to); }
     }
@@ -81,15 +94,26 @@ function compute({ meals, changedId, today }) {
   const stillOnNight = dinners.some((e) => e !== changed && finalDay.get(e.meal) && key(finalDay.get(e.meal)) === key(changed.day));
   const out = stillOnNight ? null : { date: changed.day, wasTitle: changed.meal.title };
 
-  return { ok: true, out, moves, holds, checks: verify({ dinners, edges, finalDay, moves, holds, t0 }), problems: [] };
+  const checks = verify({ dinners, edges, finalDay, moves, holds, t0 });
+  // A repair the engine knows is broken must not be approvable; the plan is still shown.
+  const problems = checks.filter((c) => !c.passed).map((c) => `Check failed: "${c.label}". If applied, ${MEANING[c.label]}.`);
+  return { ok: problems.length === 0, out, moves, holds, checks, problems };
 }
+
+const MEANING = {
+  [LABEL_SOURCE_FIRST]: 'a dish that is cooked double or reused would be cooked after the night that uses it, or its source has no night',
+  [LABEL_ONE_PER_NIGHT]: 'two dinners would land on the same night',
+  [LABEL_PAST_FROZEN]: 'a night that has already passed would be changed',
+};
 
 // Re-derives each guarantee from the computed result rather than trusting the algorithm that made it.
 function verify({ dinners, edges, finalDay, moves, holds, t0 }) {
   const byId = new Map(dinners.map((e) => [e.meal.id, e.meal]));
   // A dependent that stays dated needs its source dated and strictly earlier; a held dependent is
   // undated, so it cannot be cooked out of order.
-  const sourceFirst = edges.every((e) => {
+  // Only edges this repair touched: pre-existing inconsistency elsewhere must not block it.
+  const touched = new Set([...moves.map((m) => m.mealId), ...holds.map((h) => h.mealId)]);
+  const sourceFirst = edges.filter((e) => touched.has(e.fromId) || touched.has(e.toId)).every((e) => {
     const from = byId.get(e.fromId);
     const to = byId.get(e.toId);
     const dTo = finalDay.get(to);
