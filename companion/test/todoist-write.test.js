@@ -26,11 +26,10 @@ describe('createWriter', () => {
       if (opt.method === 'POST') seen = { url, opt };
       return { ok: true, status: 200, json: async () => ({ due: { date: '2026-12-02' } }) };
     } });
-    await w.setDueDate({ taskId: 'abc', date: D('2026-12-02'), expectedDate: D('2026-12-02') });
+    await w.setDueDate({ taskId: 'abc', date: D('2026-12-03'), expectedDate: D('2026-12-02') });
     expect(seen.url).toBe('https://api.todoist.com/api/v1/tasks/abc');
-    expect(seen.opt.method).toBe('POST');
     expect(seen.opt.headers.Authorization).toBe('Bearer tok');
-    expect(JSON.parse(seen.opt.body)).toEqual({ due_date: '2026-12-02' });
+    expect(JSON.parse(seen.opt.body)).toEqual({ due_date: '2026-12-03' });
   });
 
   test('clearing a date sends due_string "no date"', async () => {
@@ -90,6 +89,60 @@ describe('createWriter', () => {
     methods.length = 0;
     expect(await mk({}).setDueDate({ taskId: 'a', date: D('2026-12-03') })).toEqual({ ok: true });
     expect(methods).toEqual(['POST']);
+  });
+
+  test('a missing or empty taskId or token is rejected with no request', async () => {
+    const calls = [];
+    const fetchImpl = async (...a) => { calls.push(a); return { ok: true, status: 200, json: async () => ({}) }; };
+    for (const taskId of ['', undefined, 0, null]) {
+      expect(await createWriter({ token: 't', enabled: true, fetchImpl }).setDueDate({ taskId, date: null, expectedDate: null })).toEqual({ ok: false, reason: 'rejected' });
+    }
+    for (const token of ['', undefined]) {
+      expect(await createWriter({ token, enabled: true, fetchImpl }).setDueDate({ taskId: 'a', date: null })).toEqual({ ok: false, reason: 'rejected' });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test('a write that succeeds with an empty or non-JSON body is ok', async () => {
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async () => ({ ok: true, status: 204, json: async () => { throw new SyntaxError('empty'); } }) });
+    expect(await w.setDueDate({ taskId: 'a', date: null })).toEqual({ ok: true });
+  });
+
+  describe('reading the due day', () => {
+    const run = async (due, expectedDate) => {
+      const methods = [];
+      const w = createWriter({ token: 't', enabled: true, fetchImpl: async (url, opt) => {
+        methods.push((opt && opt.method) || 'GET');
+        return { ok: true, status: 200, json: async () => ({ due }) };
+      } });
+      const r = await w.setDueDate({ taskId: 'a', date: D('2026-12-09'), expectedDate });
+      return { r, methods };
+    };
+    // A zone-suffixed instant is compared by its LOCAL day, whatever zone the machine is in.
+    const instant = new Date(2026, 11, 2, 12, 0, 0);
+    const z = instant.toISOString();
+    const otherDay = new Date(2026, 11, 4, 12, 0, 0).toISOString();
+
+    test('a Z-suffixed datetime on the same local day matches and writes', async () => {
+      const { r, methods } = await run({ date: z }, D('2026-12-02'));
+      expect(r).toEqual({ ok: true });
+      expect(methods).toEqual(['GET', 'POST']);
+    });
+    test('a Z-suffixed datetime on a different local day collides', async () => {
+      const { r, methods } = await run({ date: otherDay }, D('2026-12-02'));
+      expect(r).toEqual({ ok: false, reason: 'collision' });
+      expect(methods).toEqual(['GET']);
+    });
+    test('a floating datetime is read as its own day', async () => {
+      expect((await run({ date: '2026-12-02T23:30:00' }, D('2026-12-02'))).r).toEqual({ ok: true });
+    });
+    test('a due with no usable date collides, even when null was expected', async () => {
+      for (const due of [{}, { date: null }, { date: 5 }, { date: 'next tuesday' }]) {
+        const { r, methods } = await run(due, null);
+        expect(r).toEqual({ ok: false, reason: 'collision' });
+        expect(methods).toEqual(['GET']);
+      }
+    });
   });
 
   test('a failed read is classified and nothing is written', async () => {

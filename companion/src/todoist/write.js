@@ -22,6 +22,28 @@ function formatLocalDate(date) {
   return `${y}-${m}-${d}`;
 }
 
+const UNREADABLE = Symbol('unreadable');
+
+// The local calendar day a task is due on: 'YYYY-MM-DD', null when the task has no due, or
+// UNREADABLE when it cannot be established (the caller must then refuse, never assume).
+function dueDay(task) {
+  if (task === null || typeof task !== 'object') return UNREADABLE;
+  if (task.due === null || task.due === undefined) return null;
+  const raw = task.due.date;
+  if (typeof raw !== 'string') return UNREADABLE;
+  // A plain date, or a floating datetime with no zone, is already a local day: slice it.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw)) return raw.slice(0, 10);
+  // A zone-suffixed datetime names an exact instant. Slicing it would give the UTC day, which near
+  // midnight is not the local day, so parse it and format the LOCAL day. new Date(string) is
+  // forbidden for date-only strings (read as UTC midnight) but is correct and unambiguous here.
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(raw)) {
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? UNREADABLE : formatLocalDate(d);
+  }
+  return UNREADABLE;
+}
+
 function reasonFor(err) {
   if (err instanceof TodoistAuthError) return 'auth';
   if (err instanceof TodoistError) return err.status === undefined ? 'network' : 'rejected';
@@ -29,6 +51,8 @@ function reasonFor(err) {
 }
 
 export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = false } = {}) {
+  // Only GET bodies are read. A successful write may legitimately have an empty or non-JSON body
+  // (204, empty 200); it must not be reported as a failure.
   async function request(method, path, body) {
     const init = { method, headers: { Authorization: `Bearer ${token}` } };
     if (body !== undefined) {
@@ -45,6 +69,7 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
       const text = await res.text().catch(() => '');
       throw res.status === 401 ? new TodoistAuthError(res.status, text) : new TodoistError(res.status, text);
     }
+    if (method !== 'GET') return undefined;
     try {
       return await res.json();
     } catch (cause) {
@@ -55,6 +80,10 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
   // expectedDate: undefined skips the check; a Date expects that due date; null expects no due date.
   async function setDueDate({ taskId, date, expectedDate } = {}) {
     if (enabled !== true) return { ok: false, reason: 'disabled' };
+    // Fail closed before any request: an empty id would hit /tasks/ (the create endpoint), and a
+    // missing token would only produce a pointless 401.
+    if (typeof taskId !== 'string' || taskId === '') return { ok: false, reason: 'rejected' };
+    if (typeof token !== 'string' || token === '') return { ok: false, reason: 'rejected' };
     try {
       let body;
       if (date === null) {
@@ -75,9 +104,9 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
           return { ok: false, reason: 'rejected' };
         }
         const task = await request('GET', `/tasks/${encodeURIComponent(taskId)}`);
-        const current = task?.due?.date ? String(task.due.date).slice(0, 10) : null;
+        const current = dueDay(task);
         const expected = expectedDate === null ? null : formatLocalDate(expectedDate);
-        if (current !== expected) return { ok: false, reason: 'collision' };
+        if (current === UNREADABLE || current !== expected) return { ok: false, reason: 'collision' };
       }
       await request('POST', `/tasks/${encodeURIComponent(taskId)}`, body);
       return { ok: true };
