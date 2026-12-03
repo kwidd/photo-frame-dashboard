@@ -1,0 +1,103 @@
+import { describe, expect, test } from 'vitest';
+import { createWriter } from '../src/todoist/write.js';
+
+// Local date from parts, mirroring how the module builds its strings.
+const D = (s) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+describe('createWriter', () => {
+  test('with the guard off it sends no request at all', async () => {
+    const calls = [];
+    const w = createWriter({ token: 't', fetchImpl: (...a) => { calls.push(a); }, enabled: false });
+    expect(await w.setDueDate({ taskId: '1', date: D('2026-12-02'), expectedDate: D('2026-12-01') })).toEqual({ ok: false, reason: 'disabled' });
+    expect(calls).toEqual([]);
+  });
+
+  test('the guard defaults to off when not given', async () => {
+    const w = createWriter({ token: 't', fetchImpl: () => { throw new Error('must not be called'); } });
+    expect((await w.setDueDate({ taskId: '1', date: null })).reason).toBe('disabled');
+  });
+
+  test('it POSTs the task with a local date string and the bearer token', async () => {
+    let seen = null;
+    const w = createWriter({ token: 'tok', enabled: true, fetchImpl: async (url, opt) => {
+      if (opt.method === 'POST') seen = { url, opt };
+      return { ok: true, status: 200, json: async () => ({ due: { date: '2026-12-02' } }) };
+    } });
+    await w.setDueDate({ taskId: 'abc', date: D('2026-12-02'), expectedDate: D('2026-12-02') });
+    expect(seen.url).toBe('https://api.todoist.com/api/v1/tasks/abc');
+    expect(seen.opt.method).toBe('POST');
+    expect(seen.opt.headers.Authorization).toBe('Bearer tok');
+    expect(JSON.parse(seen.opt.body)).toEqual({ due_date: '2026-12-02' });
+  });
+
+  test('clearing a date sends due_string "no date"', async () => {
+    let body = null;
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async (u, o) => { body = JSON.parse(o.body); return { ok: true, status: 200, json: async () => ({}) }; } });
+    await w.setDueDate({ taskId: 'abc', date: null });
+    expect(body).toEqual({ due_string: 'no date' });
+  });
+
+  test('it re-reads the task and refuses when the date is no longer what the caller expected', async () => {
+    const methods = [];
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async (url, opt) => {
+      methods.push((opt && opt.method) || 'GET');
+      return { ok: true, status: 200, json: async () => ({ id: 'abc', due: { date: '2026-12-05' } }) };
+    } });
+    const r = await w.setDueDate({ taskId: 'abc', date: D('2026-12-03'), expectedDate: D('2026-12-02') });
+    expect(r).toEqual({ ok: false, reason: 'collision' });
+    expect(methods).toEqual(['GET']); // read, then no POST
+  });
+
+  test('a matching date is read once and then written', async () => {
+    const methods = [];
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async (url, opt) => {
+      methods.push((opt && opt.method) || 'GET');
+      return { ok: true, status: 200, json: async () => ({ id: 'abc', due: { date: '2026-12-02' } }) };
+    } });
+    expect(await w.setDueDate({ taskId: 'abc', date: D('2026-12-03'), expectedDate: D('2026-12-02') })).toEqual({ ok: true });
+    expect(methods).toEqual(['GET', 'POST']);
+  });
+
+  test('a datetime due on the expected day still matches (first ten characters)', async () => {
+    const methods = [];
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async (url, opt) => {
+      methods.push((opt && opt.method) || 'GET');
+      return { ok: true, status: 200, json: async () => ({ due: { date: '2026-12-02T18:00:00' } }) };
+    } });
+    expect((await w.setDueDate({ taskId: 'a', date: null, expectedDate: D('2026-12-02') })).ok).toBe(true);
+    expect(methods).toEqual(['GET', 'POST']);
+  });
+
+  test('expectedDate null means the task should have no date; a dated task collides', async () => {
+    const mk = (task) => createWriter({ token: 't', enabled: true, fetchImpl: async () => ({ ok: true, status: 200, json: async () => task }) });
+    expect(await mk({ due: { date: '2026-12-02' } }).setDueDate({ taskId: 'a', date: D('2026-12-03'), expectedDate: null })).toEqual({ ok: false, reason: 'collision' });
+    expect(await mk({ due: null }).setDueDate({ taskId: 'a', date: D('2026-12-03'), expectedDate: null })).toEqual({ ok: true });
+  });
+
+  test('a failed read is classified and nothing is written', async () => {
+    const methods = [];
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async (url, opt) => {
+      methods.push((opt && opt.method) || 'GET');
+      return { ok: false, status: 401, text: async () => '' };
+    } });
+    expect((await w.setDueDate({ taskId: 'a', date: null, expectedDate: D('2026-12-02') })).reason).toBe('auth');
+    expect(methods).toEqual(['GET']);
+  });
+
+  test('a 401 is auth, a 5xx is rejected, a thrown fetch is network', async () => {
+    const mk = (impl) => createWriter({ token: 't', enabled: true, fetchImpl: impl });
+    expect((await mk(async () => ({ ok: false, status: 401, text: async () => '' })).setDueDate({ taskId: 'a', date: null })).reason).toBe('auth');
+    expect((await mk(async () => ({ ok: false, status: 503, text: async () => '' })).setDueDate({ taskId: 'a', date: null })).reason).toBe('rejected');
+    expect((await mk(async () => { throw new TypeError('offline'); }).setDueDate({ taskId: 'a', date: null })).reason).toBe('network');
+  });
+
+  test('an invalid Date is rejected without a request', async () => {
+    const calls = [];
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async (...a) => { calls.push(a); } });
+    expect(await w.setDueDate({ taskId: 'a', date: new Date(NaN) })).toEqual({ ok: false, reason: 'rejected' });
+    expect(calls).toEqual([]);
+  });
+});

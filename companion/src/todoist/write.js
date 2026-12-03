@@ -1,0 +1,90 @@
+// The ONLY module in this app that writes to Todoist. The read client (client.js) stays GET-only.
+//
+// Guarantees:
+//  - The guard is OFF by default. Unless createWriter is given `enabled: true`, setDueDate resolves
+//    { ok: false, reason: 'disabled' } and makes no network call of any kind, read or write.
+//  - There is exactly one verb: set a task's due date, or clear it. No create, delete, complete,
+//    retitle or move, and deliberately no general-purpose updateTask.
+//  - setDueDate never throws. Failures resolve { ok: false, reason } with reason one of
+//    'disabled' | 'collision' | 'auth' | 'network' | 'rejected'.
+//  - Collision check: Todoist has no conditional update, so when `expectedDate` is given the task is
+//    read first and written only if its current due date still matches. A mismatch writes nothing.
+import { TodoistError, TodoistAuthError } from './client.js';
+
+const BASE = 'https://api.todoist.com/api/v1';
+
+// Local calendar date as YYYY-MM-DD. Never toISOString: it converts to UTC and shifts the day
+// in a negative-offset zone.
+function formatLocalDate(date) {
+  const y = String(date.getFullYear()).padStart(4, '0');
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function reasonFor(err) {
+  if (err instanceof TodoistAuthError) return 'auth';
+  if (err instanceof TodoistError) return err.status === undefined ? 'network' : 'rejected';
+  return 'network';
+}
+
+export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = false } = {}) {
+  async function request(method, path, body) {
+    const init = { method, headers: { Authorization: `Bearer ${token}` } };
+    if (body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    let res;
+    try {
+      res = await fetchImpl(`${BASE}${path}`, init);
+    } catch (cause) {
+      throw new TodoistError(undefined, '', { cause });
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw res.status === 401 ? new TodoistAuthError(res.status, text) : new TodoistError(res.status, text);
+    }
+    try {
+      return await res.json();
+    } catch (cause) {
+      throw new TodoistError(undefined, '', { cause });
+    }
+  }
+
+  // expectedDate: undefined skips the check; a Date expects that due date; null expects no due date.
+  async function setDueDate({ taskId, date, expectedDate } = {}) {
+    if (enabled !== true) return { ok: false, reason: 'disabled' };
+    try {
+      let body;
+      if (date === null) {
+        // UNVERIFIED: Todoist's documentation (checked 2026-12-03) does not say how to clear a due
+        // date on POST /api/v1/tasks/{id}. due_date and due_string say only "Omit this field to keep
+        // it unchanged", with no "Pass null to clear the value", and "no date" appears nowhere in the
+        // docs. It is a real Todoist natural-language value but an undocumented one here. The
+        // documented alternative is POST /api/v1/sync with an item_update command whose `due` is an
+        // Object. Confirm with a supervised write before relying on this.
+        body = { due_string: 'no date' };
+      } else if (date instanceof Date && !Number.isNaN(date.getTime())) {
+        body = { due_date: formatLocalDate(date) };
+      } else {
+        return { ok: false, reason: 'rejected' };
+      }
+      if (expectedDate !== undefined) {
+        if (expectedDate !== null && !(expectedDate instanceof Date && !Number.isNaN(expectedDate.getTime()))) {
+          return { ok: false, reason: 'rejected' };
+        }
+        const task = await request('GET', `/tasks/${encodeURIComponent(taskId)}`);
+        const current = task?.due?.date ? String(task.due.date).slice(0, 10) : null;
+        const expected = expectedDate === null ? null : formatLocalDate(expectedDate);
+        if (current !== expected) return { ok: false, reason: 'collision' };
+      }
+      await request('POST', `/tasks/${encodeURIComponent(taskId)}`, body);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, reason: reasonFor(err) };
+    }
+  }
+
+  return { setDueDate };
+}
