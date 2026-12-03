@@ -679,6 +679,32 @@ git add companion/src/replan/apply.js companion/src/app/shell.js companion/test/
 git commit -m "feat(companion): apply an approved repair, in the spec's order"
 ```
 
+**Controller rulings on this task (these override the task text above where they differ):**
+
+- **R-H: `applyRepair` refuses a repair whose `ok` is not `true`, and writes nothing.** Return
+  `{ blocked: false, applied: [], failed: [], collisions: [], refused: true, planPublished: false,
+  planReason: 'repair-not-ok' }`. Task 4 already hides Approve when `ok` is false, but that is a UI
+  gate, and this function is the last thing between a bad repair and a shared household list. The
+  engine's `problems` array exists precisely because the engine can know a repair is broken; writing
+  one anyway would be the worst outcome this feature can produce. Test: a repair with
+  `ok: false` calls the writer zero times.
+- **R-I: when `blocked` is true, `publishRevisedPlan` is not called.** `planPublished` is `false`
+  with `planReason: 'blocked'`. Nothing was written to Todoist, so there is no change for the
+  planner to record, and publishing one would corrupt the planner's history input in the other
+  direction — it would believe a repair happened that did not.
+- **R-J: the revised plan reports what actually landed, not what was proposed.** `publishRevisedPlan`
+  is called with the applied writes, not the repair. The spec's stated reason for the second write is
+  that "without the second write every app repair would quietly corrupt the planner's history
+  input"; publishing the proposal after a partial run would record nights Todoist never accepted,
+  which is that same corruption by another route. So it is called once any write landed — a partial
+  run still publishes — and it is handed only the entries in `applied`. Test: after a run where the
+  second of three writes fails, `publishRevisedPlan` receives exactly the two mealIds that landed
+  and not the failed one.
+- **Precision on the task text above:** "the changed night's dish is already in `moves`" is
+  incomplete. The changed dish is always in `moves` *or* in `holds` — it is held when nothing depends
+  on it, and held when its slide would land past the last day of the week. Either way it gets a
+  write, so `out` still needs no write of its own. Do not special-case `out`.
+
 ---
 
 ### Task 7: The capability toggle, and the docs
