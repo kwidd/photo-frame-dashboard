@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { mountShell, normaliseRoute, TOKEN_KEY } from '../src/app/shell.js';
+import { mountShell, normaliseRoute, TOKEN_KEY, WRITES_KEY } from '../src/app/shell.js';
 import { DINNER_SECTION } from '../src/model/week.js';
 import { renderReading } from '../src/views/meal.js';
 import { FIXTURES } from './fixtures/recipes.js';
@@ -16,7 +16,10 @@ const client = { listProjects: async () => [{ id: 'p1', name: 'Meals' }], listTa
 
 function setup({ token = 'tok', client: c = client, proposeRepair, createWriter } = {}) {
   const root = document.createElement('div');
-  const cache = mem(token ? { [TOKEN_KEY]: token } : {});
+  // The write capability is on throughout this file. These tests are about what an approved repair
+  // does with the writer it is given, and the shell re-reads the stored capability when Approve is
+  // tapped -- so without this they would exercise the guard (see replan-guard.test.js) instead.
+  const cache = mem(token ? { [TOKEN_KEY]: token, [WRITES_KEY]: true } : { [WRITES_KEY]: true });
   const opts = { cache, createClient: () => c, today: new Date(2026, 11, 1) };
   if (proposeRepair) opts.proposeRepair = proposeRepair;
   if (createWriter) opts.createWriter = createWriter;

@@ -58,11 +58,20 @@ the capability above turned on, applies it to the dates in `Meals`.
 depend on this one — a dish cooked double for Thursday, a remix of tonight's leftovers —
 and it follows those links onwards, not just one step. It then works out where each
 affected dish slides to, which other dinner that displaces, and which dinners end up with
-no night at all. It will not move a night that is already past, will not date anything
-outside the current Monday–Sunday week, and will not put two dinners on one night; the
-preview lists those three checks and whether each held. It also shows what the change
-means for the shopping: what is still needed, what was already bought and is now
-stranded, and what had not been bought yet and can wait for a later week.
+no night at all: nothing is ever dated outside the current Monday–Sunday week, so a dish
+that would have to slide past Sunday loses its night instead of landing in next week.
+
+The preview names three checks, and says for each whether it held:
+
+- *Every chain still has its source cooked first* — the dish you cook double is never
+  moved to after the meal that eats the leftovers.
+- *No night has two dinners*.
+- *No night already past was moved* — yesterday is not re-dated, and nothing is displaced
+  onto it.
+
+It also shows what the change means for the shopping: what is still needed, what was
+already bought and is now stranded, and what had not been bought yet and can wait for a
+later week.
 
 **What it does not decide.** It has no opinion about food. It does not choose a
 replacement dinner and does not add anything to the week: where a dish cannot be given a
@@ -96,8 +105,12 @@ stopping at the first surprise:
 3. Put the date back by hand.
 4. Then approve a two-night shuffle.
 
-Every change is reversible by setting the date back by hand, which is the other reason
-this feature only ever touches dates.
+Every change to a dinner task with a plain due date is reversible by setting the date back
+by hand, which is the other reason this feature only ever touches dates. That promise is
+only as wide as it reads: nothing in this app handles recurring tasks, and what the
+undocumented clearing field above would do to a task with a recurrence — rather than to a
+plain date — is exactly what no test here can tell you, so typing a date back in might not
+restore what was there. Keep the dinners in `Meals` on plain dates.
 
 **Turning it off again.** Settings → untick *Allow this app to change my Todoist plan*.
 The setting lives in that browser's `localStorage` under `writes-enabled`, on that device

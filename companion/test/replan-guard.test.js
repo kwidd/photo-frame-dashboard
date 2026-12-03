@@ -109,7 +109,7 @@ describe('the write capability switch', () => {
     expect(s.cache.store['writes-enabled']).toBe(false);
   });
 
-  test('a stored yes shows the toggle on, so the screen never understates the capability', async () => {
+  test('a stored true shows the toggle on, so the screen never understates the capability', async () => {
     const s = setup({ client, writesEnabled: true });
     await s.shell.go('settings');
     expect(toggle(s.root).checked).toBe(true);
@@ -181,6 +181,21 @@ describe('the write capability switch', () => {
     ]);
     expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night/);
     expect(s.root.querySelector('[data-nothing-changed]')).toBeNull();
+  });
+
+  // Two views of this app, or one tab left open: the consent screen is painted while the capability
+  // is on, the owner takes it back, and only then is Approve tapped. The permission that run would
+  // spend no longer exists, so it must be re-read at the tap and not at the paint.
+  test('a capability taken back behind a painted preview is not spent by it', async () => {
+    const calls = [];
+    const s = setup({ client, writesEnabled: true, fetchImpl: (...a) => { calls.push(a); } });
+    await s.shell.go('replan/tue');
+    s.cache.store[WRITES_KEY] = false; // unticked in the other view, after this screen was drawn
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(calls).toEqual([]);
+    expect(s.root.querySelector('[data-nothing-changed]').textContent).toMatch(/not allowed to change/i);
+    expect(s.root.querySelector('[data-applied-list]')).toBeNull();
   });
 
   test('a refused write does not turn the toggle back off', async () => {

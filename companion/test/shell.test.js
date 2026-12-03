@@ -328,6 +328,15 @@ describe('the README', () => {
     expect(md).toContain('UNVERIFIED');
   });
 
+  // The README describes what the mechanical layer guarantees, and the preview shows that list by
+  // name. Spelling them differently there sends someone looking for a check that is not on screen.
+  test('names the three checks the preview shows, as the repair engine spells them', async () => {
+    const md = await read('README.md');
+    const labels = [...(await read('src/replan/repair.js')).matchAll(/^const LABEL_[A-Z_]+ = '([^']+)';$/gm)].map((m) => m[1]);
+    expect(labels).toHaveLength(3);
+    for (const l of labels) expect(md).toContain(l);
+  });
+
   test('names the three Todoist names the app resolves by, and where the token lives', async () => {
     const md = await read('README.md');
     const { MEALS_PROJECT, GROCERY_PROJECT } = await import('../src/model/projects.js');
