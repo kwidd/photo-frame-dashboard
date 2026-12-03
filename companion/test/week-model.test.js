@@ -446,3 +446,49 @@ describe('problems reach the screen', () => {
     expect(el.querySelector('[data-problems]').textContent).toMatch(/Mystery night: no INGREDIENTS block/);
   });
 });
+
+// --- Meals beyond the seven-day window, for grocery dating only ---
+// The shop needs to know that an item is for a meal later than Sunday, or it cannot tell you to
+// buy fish nearer the day. loadWeek already fetches and caches EVERY dated task in the project,
+// so these cost no extra request -- build() was simply discarding them.
+describe('upcoming meals past the week', () => {
+  const TODAY = D('2026-12-01'); // Tuesday; the week runs Mon 2026-11-30 .. Sun 2026-12-06
+
+  test('a meal after Sunday is returned in upcoming, and not in days', async () => {
+    const w = await loadWeek({ client: fakeClient(TASKS), cache: memCache(), today: TODAY });
+    expect(w.upcoming.map((m) => m.id)).toContain('far');
+    expect(w.days.flatMap((d) => d.meals).map((m) => m.id)).not.toContain('far');
+  });
+
+  test('an upcoming meal carries its date and parsed recipe, like any other meal', async () => {
+    const w = await loadWeek({ client: fakeClient(TASKS), cache: memCache(), today: TODAY });
+    const far = w.upcoming.find((m) => m.id === 'far');
+    expect(far.date).toEqual(D('2026-12-09'));
+    expect(far.title).toBe('Next week dish');
+    expect(far.recipe).toBeTruthy();
+  });
+
+  test('upcoming is sorted by date and holds nothing from the current week or the past', async () => {
+    const tasks = [
+      ...TASKS,
+      { id: 'soon', content: 'Sooner dish', description: '', due: { date: '2026-12-08', timezone: null } },
+      { id: 'past', content: 'Last week dish', description: '', due: { date: '2026-11-24', timezone: null } },
+    ];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: TODAY });
+    expect(w.upcoming.map((m) => m.id)).toEqual(['soon', 'far']);
+  });
+
+  test('a meal far beyond the horizon is left out, so a weekday label cannot mean a month away', async () => {
+    const tasks = [...TASKS, { id: 'distant', content: 'Much later dish', description: '', due: { date: '2027-02-01', timezone: null } }];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: TODAY });
+    expect(w.upcoming.map((m) => m.id)).not.toContain('distant');
+  });
+
+  test('upcoming survives offline, because the cache already holds every dated task', async () => {
+    const cache = memCache();
+    await loadWeek({ client: fakeClient(TASKS), cache, today: TODAY });
+    const offline = await loadWeek({ client: fakeClient(TASKS, { fail: new Error('offline') }), cache, today: TODAY });
+    expect(offline.stale).toBe(true);
+    expect(offline.upcoming.map((m) => m.id)).toContain('far');
+  });
+});

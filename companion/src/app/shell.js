@@ -15,6 +15,15 @@ export const TOKEN_KEY = 'token';
 export const GROCERY_CACHE_KEY = 'grocery';
 const TABS = [['week', 'Week'], ['cook', 'Cook'], ['shop', 'Shop']];
 
+// Every meal the grocery list may date an item against: the seven days on screen, plus the meals
+// loadWeek returns in `upcoming` for the fortnight after them. The week view deliberately shows
+// only the seven; the shop needs the rest, or it can never tell you to buy next Friday's fish
+// nearer the day. Tolerates a week built before `upcoming` existed, e.g. one read from an old cache.
+const datableMeals = (w) => [
+  ...(w && Array.isArray(w.days) ? w.days.flatMap((d) => d.meals) : []),
+  ...(w && Array.isArray(w.upcoming) ? w.upcoming : []),
+];
+
 export function normaliseRoute(route) {
   const r = typeof route === 'string' ? route.replace(/^#\/?/, '') : '';
   if (r === 'week' || r === 'shop' || r === 'setup') return r;
@@ -161,7 +170,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     // loadWeek hands the cached week back synchronously, before it awaits anything, so `meals` is
     // populated in time for the cache-first paint below.
     const weekLoad = loadWeek({
-      client, cache, today: when, projects, onCached: (w) => { meals = w.days.flatMap((d) => d.meals); noteTonight(w); },
+      client, cache, today: when, projects, onCached: (w) => { meals = datableMeals(w); noteTonight(w); },
     });
     // Cache-first. This screen is read standing in an aisle: show the saved list at once, labelled
     // as refreshing rather than as failed, instead of leaving the previous route on screen.
@@ -170,7 +179,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     try {
       // loadWeek falls back to its own cache when offline, so meals (for the day-and-meal labels) survive either way.
       const [, fresh] = await Promise.all([
-        weekLoad.then((w) => { meals = w.days.flatMap((d) => d.meals); mealsMissing = !!w.unavailable; noteTonight(w); return w; }),
+        weekLoad.then((w) => { meals = datableMeals(w); mealsMissing = !!w.unavailable; noteTonight(w); return w; }),
         loadGroceryTasks({ client, projects }),
       ]);
       fromCache = false;

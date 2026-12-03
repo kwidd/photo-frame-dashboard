@@ -39,6 +39,11 @@ function dayNumber(value) {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const weekday = (day) => WEEKDAYS[new Date(day * 86400000).getUTCDay()];
 
+// A bare weekday only identifies a day within the coming seven. The week model now hands the shop
+// meals up to a fortnight ahead, so without this a list could carry "Sat · Cod bake" for next
+// Saturday directly above this Saturday's items, and the shopper has no way to tell which is meant.
+const dayLabel = (day, todayDay) => (day - todayDay >= 7 ? `next ${weekday(day)}` : weekday(day));
+
 function earliestNeed(provenance) {
   let best = null;
   for (const n of provenance.needs) {
@@ -68,7 +73,7 @@ export function groupList({ tasks, meals, today, horizonDays = 2, store = 'all' 
       name: typeof task.content === 'string' ? task.content : '',
       store: itemStore,
       provenance,
-      label: fresh ? `${weekday(need.day)} · ${need.title}` : null,
+      label: fresh ? `${dayLabel(need.day, todayDay)} · ${need.title}` : null,
     };
     if (fresh && need.day - todayDay > horizon) {
       later.push({ item, day: need.day });

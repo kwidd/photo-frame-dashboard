@@ -346,3 +346,37 @@ describe('the README', () => {
     expect(pkg.dependencies ?? {}).toEqual({});
   });
 });
+
+// --- The shop dates items against meals beyond this Sunday ---
+// The app was asked for exactly this case: fish bought on a Saturday for the following Friday.
+// With only the current Mon-Sun week in memory the shop could never say it, because the meal that
+// needs the fish is not loaded.
+describe('groceries for meals past the current week', () => {
+  const COD_MEAL = {
+    id: 'mFri', section_id: 'sd', content: 'Lemon cod bake',
+    description: 'Lemon cod bake\n\nCod fillets, lemon and parsley, baked.',
+    due: { date: '2026-12-11', timezone: null }, // the Friday AFTER this week's Sunday (2026-12-06)
+  };
+  const COD_ITEM = { id: 'gCod', content: 'Cod fillets (about 1 lb)', description: '', labels: [], section_id: null };
+
+  const client = {
+    listProjects: async () => [{ id: 'p1', name: 'Meals' }, { id: 'p2', name: 'Grocery List' }],
+    listTasks: async ({ projectId }) => (projectId === 'p1' ? [COD_MEAL] : [COD_ITEM]),
+    listSections: async ({ projectId }) => (projectId === 'p1' ? [{ id: 'sd', name: 'Dinner' }] : []),
+  };
+
+  test('an item needed only next week lands in buy-later, labelled with that meal', async () => {
+    const s = setup({ client });
+    await s.shell.go('shop');
+    const later = s.root.querySelector('[data-later]');
+    expect(later, 'a buy-later section should exist').not.toBeNull();
+    expect(later.textContent).toMatch(/Cod fillets/);
+    expect(later.textContent).toMatch(/Lemon cod bake/);
+  });
+
+  test('that meal is still absent from the week view, which shows seven days', async () => {
+    const s = setup({ client });
+    await s.shell.go('week');
+    expect(s.root.textContent).not.toMatch(/Lemon cod bake/);
+  });
+});

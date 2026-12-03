@@ -211,3 +211,29 @@ describe('never throws', () => {
   });
   test('called with no argument', () => { expect(() => groupList()).not.toThrow(); });
 });
+
+// --- A weekday alone stops being unambiguous past seven days ---
+// The week model now hands the shop meals up to a fortnight ahead, so a label can name a day that
+// occurs twice in the list's own span. "Sat" next to this Saturday's items is a guess, not a fact.
+describe('labels for meals more than a week out', () => {
+  const FAR_MEALS = [
+    { id: 'f1', title: 'Soon bake', date: D('2026-12-07'), recipe: recipe(['Cod fillets']) },        // today +6
+    { id: 'f2', title: 'Border bake', date: D('2026-12-08'), recipe: recipe(['Halibut steaks']) },   // today +7
+    { id: 'f3', title: 'Later bake', date: D('2026-12-10'), recipe: recipe(['Sea bass fillets']) },  // today +9
+  ];
+  const FAR_TASKS = [t('x1', 'Cod fillets (1 lb)'), t('x2', 'Halibut steaks (2)'), t('x3', 'Sea bass fillets (2)')];
+  const far = () => groupList({ tasks: FAR_TASKS, meals: FAR_MEALS, today: D('2026-12-01') });
+  const labelOf = (name) => far().buyLater.find((i) => i.name.startsWith(name)).label;
+
+  test('six days out keeps the bare weekday', () => {
+    expect(labelOf('Cod fillets')).toBe('Mon · Soon bake');
+  });
+
+  test('exactly seven days out is marked as next week', () => {
+    expect(labelOf('Halibut steaks')).toBe('next Tue · Border bake');
+  });
+
+  test('nine days out is marked as next week', () => {
+    expect(labelOf('Sea bass fillets')).toBe('next Thu · Later bake');
+  });
+});

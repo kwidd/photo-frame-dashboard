@@ -10,6 +10,16 @@ export const WEEK_CACHE_KEY = 'week';
 // The week view shows one meal per day: the Dinner section. Other sections stay loaded on the week.
 export const DINNER_SECTION = 'Dinner';
 
+// Meals after Sunday are returned separately, in `upcoming`. The week view never shows them; the
+// grocery list needs them, because "buy the fish nearer the day" is impossible to say if the only
+// meals in memory end on Sunday -- the case this app was asked for was fish bought on a Saturday
+// for the following Friday. loadWeek already fetches and caches every dated task in the project,
+// so this costs no extra request; build() was discarding them.
+//
+// Capped, because the shop labels an item with a weekday and a dish ("Fri · Cod bake"). Two weeks
+// is as far as that label can reach before "Fri" starts being able to mean a month away.
+export const UPCOMING_HORIZON_DAYS = 14;
+
 // Todoist due.date is "YYYY-MM-DD" or a floating "YYYY-MM-DDTHH:MM:SS" with no zone. Both are
 // local calendar days, so take the first 10 characters and build the Date from parts.
 // new Date(string) would read the date-only shape as UTC midnight and shift the weekday.
@@ -37,19 +47,33 @@ const slim = (t) => ({ id: t.id, content: t.content, description: t.description,
 function build(rawTasks, today, problems) {
   const days = weekDays(today);
   const slot = new Map(days.map((d) => [key(d.date), d]));
+  const lastDay = days[days.length - 1].date;
+  const limit = new Date(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate() + UPCOMING_HORIZON_DAYS);
+  const upcoming = [];
   for (const t of Array.isArray(rawTasks) ? rawTasks : []) {
     const date = t && typeof t === 'object' ? localDate(t.date) : null;
-    const day = date && slot.get(key(date));
-    if (!day) continue;
+    if (!date) continue;
+    const day = slot.get(key(date));
+    if (!day && !(date > lastDay && date <= limit)) continue;
     const recipe = parseRecipe(typeof t.description === 'string' ? t.description : '');
     const sectionName = typeof t.sectionName === 'string' ? t.sectionName : null;
+    const meal = { id: t.id, title: t.content, content: t.content, date, recipe, sectionName };
+    if (!day) {
+      // Parse problems are deliberately NOT collected for these. They are off-screen, so a note
+      // about one is advice a cook cannot act on from any view, and there can be a fortnight of them.
+      upcoming.push(meal);
+      continue;
+    }
     // Only the recipes this app renders. The Meals project also holds dated tasks outside the
     // Dinner section (lunches, reminders, notes); reporting their parse problems buries the ones a
     // cook can act on under dozens no screen can show.
     if (sectionName === DINNER_SECTION) for (const p of recipe.problems) problems.push(`${t.content}: ${p}`);
-    day.meals.push({ id: t.id, title: t.content, content: t.content, date, recipe, sectionName });
+    day.meals.push(meal);
   }
-  return { days, edges: chainEdges(days.flatMap((d) => d.meals)) };
+  upcoming.sort((a, b) => a.date - b.date);
+  // Chain edges stay a week-view feature: an arrow to a meal no day on screen shows has nowhere to
+  // point, so upcoming meals are not given to chainEdges.
+  return { days, upcoming, edges: chainEdges(days.flatMap((d) => d.meals)) };
 }
 
 // `projects` is an already-resolved (or in-flight) findProjects lookup, so a caller that needs both

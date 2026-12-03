@@ -78,6 +78,15 @@ So an item is only datable if some meal's text actually names it. If an item sit
 untagged in buy-now and you expected a date, the meal it belongs to probably doesn't
 mention it — add it to that meal's description, or put a `for:` line on the item.
 
+The week view shows seven days, but grocery dating looks **14 days ahead**
+(`UPCOMING_HORIZON_DAYS` in `src/model/week.js`), because the case this app exists for is
+buying fish on a Saturday for the following Friday — impossible to warn about if the only
+meals in memory end on Sunday. `loadWeek` already fetches every dated task in the project,
+so those extra meals cost no additional request and survive offline in the same cache. A
+need seven or more days out is labelled `next Sat · <dish>` rather than `Sat · <dish>`,
+since a bare weekday would otherwise name two different days in one list. Meals beyond the
+14 days are left out: past that, even a qualified weekday stops meaning anything useful.
+
 ## The API token
 
 You need a Todoist API token:
