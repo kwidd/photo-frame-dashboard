@@ -54,7 +54,7 @@ describe('deltaFor', () => {
 
   test('an item for a held meal and an untouched meal is still needed, unlike one for the untouched meal alone', () => {
     const d = deltaFor({ repair: R, tasks: TASKS, meals: WEEK, queue: { has: () => true } });
-    expect(d.stillNeeded.map((i) => i.id)).toContain('gBoth');
+    expect(d.stillNeeded).toContainEqual({ id: 'gBoth', name: 'Yoghurt', mealTitle: 'Mushroom pasta' });
     expect([...d.strandedBought, ...d.movedLater].map((i) => i.id)).not.toContain('gBoth');
     expect(all(d)).not.toContain('gPasta');
   });
@@ -63,7 +63,7 @@ describe('deltaFor', () => {
     const t = [task('gMix', 'Spinach', 'tue, thu')];
     for (const has of [() => true, () => false]) {
       const d = deltaFor({ repair: R, tasks: t, meals: WEEK, queue: { has } });
-      expect(d.stillNeeded.map((i) => i.id)).toEqual(['gMix']);
+      expect(d.stillNeeded).toEqual([{ id: 'gMix', name: 'Spinach', mealTitle: 'Tikka cook' }]);
       expect([...d.strandedBought, ...d.movedLater]).toEqual([]);
     }
   });
