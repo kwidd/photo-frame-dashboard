@@ -36,6 +36,21 @@ const PANTRY = [
   'raisins', 'seeds', 'spice', 'spices', 'tea', 'coffee', 'cocoa', 'yeast', 'cornstarch',
   'breadcrumbs', 'ketchup', 'mustard', 'mayonnaise', 'mayo', 'tahini', 'olives', 'capers',
   'anchovies', 'tinfoil',
+  // Plural container words. A quantity is usually written in the plural ("3 cans", "2 jars"), and
+  // with only the singular here the form word was missed and the item classified off its food word
+  // instead -- which filed canned tomatoes under Produce and let them be deferred.
+  'cans', 'tins', 'jars', 'bottles',
+];
+
+// Two-word foods whose freshness the head noun gets wrong on its own. Checked after PANTRY, so a
+// pantry form still wins ("canned green beans" is pantry), and before the single-word groups.
+// Keep this list to cases where the single word is genuinely the opposite answer, not merely
+// vague: `beans` belongs in the keeps-a-week group for the dried and canned kind, but green beans
+// wilt in days, and they are what a recipe asking for "green beans" means.
+const FRESH_PHRASES = [
+  'green beans', 'runner beans', 'french beans',
+  'snap peas', 'snow peas', 'sugar snap peas',
+  'spring onions',
 ];
 
 const HOUSEHOLD = [
@@ -117,10 +132,16 @@ const DEFAULT_AISLE = 'Pantry';
 export function freshnessOf(name) {
   const tokens = wordsOf(name);
   if (!tokens.length) return 'unknown';
-  for (const want of ['pantry', 'perishable']) {
-    for (const g of GROUPS) {
-      if (g.freshness === want && tokens.some((t) => g.words.includes(t))) return want;
-    }
+  // A pantry form outranks everything, phrases included.
+  for (const g of GROUPS) {
+    if (g.freshness === 'pantry' && tokens.some((t) => g.words.includes(t))) return 'pantry';
+  }
+  // Then two-word foods, before the single words that would answer the opposite.
+  // Padded both sides so a phrase matches whole words only: "green beansprouts" is not green beans.
+  const joined = ` ${tokens.join(' ')} `;
+  if (FRESH_PHRASES.some((p) => joined.includes(` ${p} `))) return 'perishable';
+  for (const g of GROUPS) {
+    if (g.freshness === 'perishable' && tokens.some((t) => g.words.includes(t))) return 'perishable';
   }
   return 'unknown';
 }

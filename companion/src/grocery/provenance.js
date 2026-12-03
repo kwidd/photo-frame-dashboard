@@ -35,6 +35,31 @@ export function readProvenance(description) {
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// A grocery list and a recipe pluralise the same food differently: "Limes (3)" against "Lime",
+// "Cherry tomato" against "cherry tomatoes". So the item name is matched in its own form and with
+// its head noun's plural added or removed -- and NOTHING looser. The whole item name must still
+// appear as whole words.
+//
+// Resisting something looser (shared significant words, or a head-noun-only match) is deliberate.
+// group.js takes the EARLIEST need, so an extra match normally pulls an item toward buy-now, which
+// is safe. The exception is an item that matches nothing today: give it one spurious match to a
+// far meal and it moves into buy-later, telling the shopper to put off buying something they
+// actually need now. Whole-phrase matching is the thing that keeps that from happening.
+function formsOf(name) {
+  const forms = new Set([name]);
+  // Real -es plurals only: "tomatoes" -> "tomato", while "limes" is left to the -s rule below.
+  if (/(?:oes|ses|xes|zes|ches|shes)$/.test(name)) forms.add(name.slice(0, -2));
+  if (/s$/.test(name)) forms.add(name.slice(0, -1));
+  forms.add(`${name}s`);
+  forms.add(`${name}es`);
+  return [...forms].filter((f) => f.length > 1);
+}
+
+function matcher(name) {
+  const res = formsOf(name).map((f) => new RegExp(`(^|[^a-z])${escape(f)}($|[^a-z])`));
+  return (text) => typeof text === 'string' && res.some((re) => re.test(text.toLowerCase()));
+}
+
 function need(meal) {
   return { mealId: meal.id, title: meal.title ?? null, date: meal.date ?? null };
 }
@@ -46,11 +71,16 @@ export function inferProvenance(itemName, meals) {
     if (kind === 'pantry') return NONE();
     const name = normaliseItemName(itemName);
     if (!name || !Array.isArray(meals)) return NONE();
-    const re = new RegExp(`(^|[^a-z])${escape(name)}($|[^a-z])`);
+    const hits = matcher(name);
     const needs = [];
     for (const meal of meals) {
-      const ings = meal && meal.recipe && Array.isArray(meal.recipe.ingredients) ? meal.recipe.ingredients : [];
-      if (ings.some((i) => i && typeof i.name === 'string' && re.test(i.name.toLowerCase()))) needs.push(need(meal));
+      const r = meal && meal.recipe ? meal.recipe : null;
+      const ings = r && Array.isArray(r.ingredients) ? r.ingredients : [];
+      // The ingredient lines first, then the description they were parsed from. Most meals in a
+      // real plan state what is in them as a prose paragraph rather than an INGREDIENTS block --
+      // of 19 dated meals in the live plan, only the 4 dinners carry a block -- so matching only
+      // the parsed lines left most of the list with no meal and therefore no date.
+      if (ings.some((i) => i && hits(i.name)) || (r && hits(r.raw))) needs.push(need(meal));
     }
     if (!needs.length) return NONE();
     return { source: 'inferred', perishable: kind === 'perishable', needs };

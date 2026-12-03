@@ -135,3 +135,52 @@ describe('a declaration that omits perishable', () => {
     expect(provenanceFor({ content: 'Kosher salt', description: 'for: m1 | perishable: true' }, MEALS).perishable).toBe(true);
   });
 });
+
+// --- Matching against the meal's own description text, not only a parsed INGREDIENTS block ---
+// Live data drove these: of 19 dated meals, only the 4 Dinners carry an INGREDIENTS block. The
+// Breakfast, Lunch and Snack meals name what is in them in a prose paragraph, so matching only
+// parsed ingredient lines left 11 of 15 grocery items with no meal and no date.
+const prose = (raw) => ({ ok: false, ingredients: [], raw });
+
+const PROSE_MEALS = [
+  {
+    id: 'p1',
+    title: 'Lemon Chicken Quinoa Bowls',
+    date: new Date(2026, 11, 3),
+    recipe: prose('Lemon-Herb Chicken Quinoa Bowls\n567 kcal\n\nAbout 6 oz cooked chicken breast, 3/4 cup cooked quinoa, sliced Persian cucumber and 1/2 cup halved cherry tomatoes, olive oil.'),
+  },
+  {
+    id: 'p2',
+    title: 'Orchard Basil Prawns',
+    date: new Date(2026, 11, 6),
+    recipe: { ok: true, raw: 'whatever', ingredients: [{ name: 'Lime', qty: null }, { name: 'Basil leaves, torn', qty: null }] },
+  },
+];
+
+test('an item named only in the description prose is still tied to that meal', () => {
+  const p = inferProvenance('Persian cucumbers (8)', PROSE_MEALS);
+  expect(p.source).toBe('inferred');
+  expect(p.needs.map((n) => n.mealId)).toEqual(['p1']);
+});
+
+test('a plural item name matches a singular ingredient', () => {
+  const p = inferProvenance('Limes (3)', PROSE_MEALS);
+  expect(p.needs.map((n) => n.mealId)).toEqual(['p2']);
+});
+
+test('a singular item name matches a plural mention', () => {
+  const p = inferProvenance('Cherry tomato', PROSE_MEALS);
+  expect(p.needs.map((n) => n.mealId)).toEqual(['p1']);
+});
+
+test('the pantry gate still wins over a prose mention', () => {
+  // "olive oil" appears in p1's prose, but a staple is never tied to a dated meal.
+  const p = inferProvenance('Olive oil (1 bottle)', PROSE_MEALS);
+  expect(p.source).toBe('none');
+  expect(p.needs).toEqual([]);
+});
+
+test('plural tolerance does not match a longer word that merely starts the same', () => {
+  const meals = [{ id: 'x1', title: 'Oatmeal', date: new Date(2026, 11, 3), recipe: prose('A bowl of oatmeal with oatcakes.') }];
+  expect(inferProvenance('Oats', meals).needs).toEqual([]);
+});

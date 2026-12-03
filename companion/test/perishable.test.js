@@ -84,3 +84,31 @@ describe('one vocabulary, two questions', () => {
     expect(FRESH_MARKERS.filter((w) => PANTRY_MARKERS.includes(w))).toEqual([]);
   });
 });
+
+// --- Two vocabulary errors the live list exposed ---
+
+test('green beans are perishable even though beans keep', () => {
+  // `beans` sits in the keeps-a-week group (dried and canned beans), which made the green beans
+  // bought for Sunday classify as "no need to defer" and stay in buy-now.
+  expect(classify('Green beans (12 oz)')).toBe('perishable');
+});
+
+test('a quantity in cans is a pantry form, like a single can', () => {
+  // Only the singular `can` was a pantry marker, so "(3 cans, 14.5 oz each)" was not recognised
+  // and the item classified off `tomatoes` -- fresh produce, and filed under Produce.
+  expect(classify('Low-sodium diced tomatoes (3 cans, 14.5 oz each)')).toBe('pantry');
+});
+
+test('other plural container words are pantry forms too', () => {
+  // Same defect class as `cans`: the vocabulary had only the singular container word, so a
+  // quantity written in the plural fell through to whatever food word came next.
+  expect(classify('Pickles (2 jars)')).toBe('pantry');
+  expect(classify('Passata (3 bottles)')).toBe('pantry');
+});
+
+test('a phrase matches whole words only', () => {
+  // Guards the padded compare in freshnessOf: a plain substring test would read "green beans"
+  // inside "green beansprouts".
+  expect(classify('Green beansprouts (1 bag)')).not.toBe('perishable');
+  expect(classify('Canned green beans (2 cans)')).toBe('pantry');
+});

@@ -60,10 +60,23 @@ of the shape.
 Per-item grocery provenance (which meal and day an item is for, and whether it is
 perishable) is read from the grocery task's **description**, as a
 `for: <task-id>, <task-id> | perishable: true` line. Items without one are matched
-against the week's ingredient lines and classified by keyword instead. An item whose
-provenance cannot be established is shown untagged and treated as buy-now, which is the
-safe answer: a missing ingredient at the stove costs a second trip, while buying a
-cabbage two days early costs nothing.
+against the week's meals and classified by keyword instead. An item whose provenance
+cannot be established is shown untagged and treated as buy-now, which is the safe
+answer: a missing ingredient at the stove costs a second trip, while buying a cabbage
+two days early costs nothing.
+
+Matching reads the meal's **whole description**, not only a parsed `INGREDIENTS` block,
+because a meal does not have to be a full recipe to account for a grocery item — a
+lunch or snack that names what is in it in one prose line is enough. The item's name
+must still appear in full, as whole words, with only its head noun's plural allowed to
+differ (`Limes` matches `Lime`). Nothing looser: an item that matches nothing today
+would, on one spurious match to a meal late in the week, be pushed into buy-later, and
+telling someone to delay buying something they need tonight is the one error this
+feature must not make.
+
+So an item is only datable if some meal's text actually names it. If an item sits
+untagged in buy-now and you expected a date, the meal it belongs to probably doesn't
+mention it — add it to that meal's description, or put a `for:` line on the item.
 
 ## The API token
 
