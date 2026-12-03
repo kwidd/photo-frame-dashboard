@@ -39,12 +39,12 @@ describe('deltaFor', () => {
 
   test('an item for a merely moved meal is still needed, not moved later', () => {
     const d = deltaFor({ repair: R, tasks: TASKS, meals: WEEK, queue: none });
-    expect(d.stillNeeded).toEqual([{ id: 'gChicken', name: 'Chicken thighs', mealTitle: 'Tikka cook' }]);
+    expect(d.stillNeeded).toContainEqual({ id: 'gChicken', name: 'Chicken thighs', mealTitle: 'Tikka cook' });
   });
 
   test('a moved meal stays needed even when its item was already ticked', () => {
     const d = deltaFor({ repair: R, tasks: TASKS, meals: WEEK, queue: { has: () => true } });
-    expect(d.stillNeeded.map((i) => i.id)).toEqual(['gChicken']);
+    expect(d.stillNeeded.map((i) => i.id)).toContain('gChicken');
   });
 
   test('an item for an untouched night is in no bucket', () => {
@@ -52,9 +52,20 @@ describe('deltaFor', () => {
     expect(all(d)).not.toContain('gPasta');
   });
 
-  test('an item also needed by an untouched night is not stranded or deferred', () => {
+  test('an item for a held meal and an untouched meal is still needed, unlike one for the untouched meal alone', () => {
     const d = deltaFor({ repair: R, tasks: TASKS, meals: WEEK, queue: { has: () => true } });
-    expect(all(d)).not.toContain('gBoth');
+    expect(d.stillNeeded.map((i) => i.id)).toContain('gBoth');
+    expect([...d.strandedBought, ...d.movedLater].map((i) => i.id)).not.toContain('gBoth');
+    expect(all(d)).not.toContain('gPasta');
+  });
+
+  test('an item for a held meal and a moved meal is still needed, not stranded or deferred', () => {
+    const t = [task('gMix', 'Spinach', 'tue, thu')];
+    for (const has of [() => true, () => false]) {
+      const d = deltaFor({ repair: R, tasks: t, meals: WEEK, queue: { has } });
+      expect(d.stillNeeded.map((i) => i.id)).toEqual(['gMix']);
+      expect([...d.strandedBought, ...d.movedLater]).toEqual([]);
+    }
   });
 
   test('a pantry item is in no bucket, since it was never tied to a night', () => {

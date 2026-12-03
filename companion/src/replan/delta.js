@@ -27,9 +27,12 @@ export function deltaFor({ repair, tasks, meals, queue } = {}) {
 
       // A moved meal is still cooked this week, so whether the item is ticked is beside the point.
       if (viaMove) out.stillNeeded.push(entry(viaMove));
-      // A held meal only strands or defers the item when no other meal, touched or not, wants it.
-      else if (viaHold && needs.every((n) => held.has(n.mealId))) {
-        (bought(task.id) ? out.strandedBought : out.movedLater).push(entry(viaHold));
+      // A held meal only strands or defers the item when nothing else wants it. If an untouched
+      // meal still does, the shopper still buys it, and saying so answers "what changes?".
+      else if (viaHold) {
+        if (needs.every((n) => held.has(n.mealId))) {
+          (bought(task.id) ? out.strandedBought : out.movedLater).push(entry(viaHold));
+        } else out.stillNeeded.push(entry(viaHold));
       }
     }
     return out;
