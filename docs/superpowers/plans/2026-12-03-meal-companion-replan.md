@@ -86,6 +86,11 @@ new date; a meal in `holds` loses its date and waits undated in the Meals projec
 at all but the statement that the changed night now has nothing on it. The changed night's own dish is
 therefore normally in `moves`, not in `holds` — it is being cooked later, not abandoned.
 
+**Fixture calendar**, shared by every test file in this plan: `today = 2026-12-01`, a **Tuesday**, so
+the week runs Mon 2026-11-30 to Sun 2026-12-06. The ids `tue`/`wed`/`thu` are the dinners on
+2026-12-01/02/03. `D(s)` builds a local date from parts. Any task inventing its own calendar will
+contradict another task's expectations, so use this one.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```js
@@ -102,11 +107,12 @@ test('a skipped night whose dependent follows it shifts the chain and holds what
   expect(r.holds.map((h) => h.mealId)).toEqual(['thu']);
 });
 
-test('a skipped last night of the week proposes no shuffle, only a hold', () => {
+test('a skipped night with nothing depending on it is simply held, with no shuffle', () => {
+  // Nothing is slid onto Friday: Friday has its own dinner, and this night's dish is not owed to anyone.
   const r = repairFor({ meals: WEEK, changedId: 'thu', today: D('2026-12-01') });
   expect(r.moves).toEqual([]);
-  expect(r.holds.map((h) => h.mealId)).toEqual(['thu']); // nowhere to slide it to
-  expect(r.out).toEqual({ date: D('2026-12-04'), wasTitle: 'Sheet pan salmon' });
+  expect(r.holds.map((h) => h.mealId)).toEqual(['thu']);
+  expect(r.out).toEqual({ date: D('2026-12-03'), wasTitle: 'Sheet pan salmon' });
 });
 
 test('a chain member that would land past Sunday is held, not dated outside the week', () => {
@@ -176,7 +182,14 @@ git commit -m "feat(companion): mechanical repair engine for a night that does n
 - Consumes: `Repair` from Task 1; `provenanceFor(task, meals)` from `src/grocery/provenance.js`; `queue.has(taskId)` from `src/store/queue.js`.
 - Produces: `deltaFor({ repair, tasks, meals, queue }) -> { stillNeeded, strandedBought, movedLater }` — three arrays of `{ id, name, mealTitle }`.
 
-Per the spec the three buckets are *buy this now*, *no longer needed but already bought*, and *moved to a later week*. An item counts as already bought when `queue.has(id)` is true. An item whose only meal is in `repair.holds` is stranded if bought and moved-later if not.
+Per the spec the three buckets are *buy this now*, *no longer needed but already bought*, and *moved
+to a later week*. An item counts as already bought when `queue.has(id)` is true. An item whose only
+meal is in `repair.holds` is stranded if bought and moved-later if not.
+
+The delta is scoped to **what this repair changes**, not to the whole list: `stillNeeded` means "for a
+meal this repair touches, and still wanted", not "everything to buy". An item tied to no affected
+meal — a pantry staple, or an ingredient for an untouched night — belongs in no bucket at all, because
+nothing about it changed and the preview must not imply otherwise.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -242,7 +255,8 @@ git commit -m "feat(companion): grocery delta for a proposed repair"
 update, so the only way to honour it is to read the task first: `setDueDate` GETs `/tasks/{id}`,
 compares `due.date`'s first ten characters to `expectedDate`, and writes only if they match. A
 mismatch resolves `'collision'` and writes nothing. Omitting `expectedDate` skips the read and the
-check, which is what clearing a date wants. The extra round trip is worth it: the preview may be
+check; Task 6 never omits it, including when clearing a date, because a night someone else has already
+moved is exactly the case the check exists for. The extra round trip is worth it: the preview may be
 minutes old, and silently overwriting a night someone moved in Todoist meanwhile is the one outcome
 this app must not produce.
 
@@ -369,8 +383,17 @@ test('an emptied night is stated plainly, since no replacement is created', () =
 
 test('the three grocery buckets are labelled distinctly', () => {
   renderReplan(el, { repair: R, delta: DELTA, said: 'x' });
+  expect(el.querySelector('[data-bucket="now"]').textContent).toMatch(/buy/i);
   expect(el.querySelector('[data-bucket="stranded"]').textContent).toMatch(/already bought/i);
   expect(el.querySelector('[data-bucket="later"]').textContent).toMatch(/later week/i);
+});
+
+test('both controls are present, and discard is offered even when approve is not', () => {
+  renderReplan(el, { repair: R, delta: DELTA, said: 'x' });
+  expect(el.querySelector('[data-approve]')).not.toBeNull();
+  expect(el.querySelector('[data-discard]')).not.toBeNull();
+  renderReplan(el, { repair: { ...R, ok: false, problems: ['nope'] }, delta: DELTA, said: 'x' });
+  expect(el.querySelector('[data-discard]')).not.toBeNull(); // the only way off this screen
 });
 
 test('an un-repairable proposal offers no approve control', () => {
@@ -395,7 +418,12 @@ test('while applying, the approve control is disabled so it cannot be sent twice
 
 - [ ] **Step 3: Implement `renderReplan` in `companion/src/views/replan.js` and its stylesheet**
 
-Layout follows the approved mockup: what you said, the reason, the list of changes, the grocery buckets, the checks panel, then approve and discard. The checks panel's heading is exactly `Checked by the app`.
+Layout follows the approved mockup: what you said, the reason, the list of changes, the grocery
+buckets, the checks panel, then approve and discard. The checks panel's heading is exactly
+`Checked by the app`. The controls carry `data-approve` and `data-discard`; Task 5 and Task 6 drive
+the view through those two hooks, so neither attribute is optional. `result`, when given, is the
+outcome of an applied repair — Task 6 owns what it renders and brings its own test for it; accept and
+ignore it here.
 
 - [ ] **Step 4: Run to verify they pass**
 
@@ -484,7 +512,12 @@ git commit -m "feat(companion): replan route and entry point, with an injectable
 - Test: `companion/test/replan-apply.test.js`
 
 **Interfaces:**
-- Produces: `applyRepair({ repair, writer, publishRevisedPlan }) -> { applied, failed, collisions, planPublished, planReason }`. `applied`/`failed`/`collisions` are arrays of `{ mealId, title }`.
+- Produces: `applyRepair({ repair, writer, publishRevisedPlan }) -> { blocked, applied, failed, collisions, planPublished, planReason }`.
+  `applied`/`failed`/`collisions` are arrays of `{ mealId, title }`; `failed` entries also carry `reason`.
+  `blocked` is `true` when the very first write came back `'disabled'` — the capability guard is off.
+  That is not a failure of the repair and must not be reported as one: nothing was attempted, and
+  Task 7's refusal message is what the screen shows. Stop at the first `'disabled'`; do not walk the
+  rest of the list issuing writes that cannot happen.
 
 Order is the spec's: every Todoist reschedule first, then the revised plan.
 
@@ -513,6 +546,15 @@ test('a partial failure names what landed and what did not, and retries nothing'
   expect(r.applied.map((a) => a.mealId)).toEqual(['tue', 'thu']);
   expect(r.failed.map((f) => f.mealId)).toEqual(['wed']);
   expect(n).toBe(3); // no retry
+});
+
+test('a disabled writer is reported as blocked, not failed, and stops after the first call', async () => {
+  let n = 0;
+  const r = await applyRepair({ repair: R, writer: { setDueDate: async () => { n++; return { ok: false, reason: 'disabled' }; } } });
+  expect(r.blocked).toBe(true);
+  expect(r.failed).toEqual([]);
+  expect(r.applied).toEqual([]);
+  expect(n).toBe(1);
 });
 
 test('a collision is reported separately from a failure', async () => {
@@ -552,7 +594,8 @@ test('after applying, the screen says the planner has not been told', async () =
 
 - [ ] **Step 3: Implement `applyRepair` and wire approval in `shell.js`**
 
-Each `setDueDate` call passes `expectedDate` from the repair's `from`, so a night moved in Todoist since the preview collides instead of being overwritten.
+Every `setDueDate` call passes `expectedDate` from the repair's `from` — holds included — so a night
+moved in Todoist since the preview collides instead of being overwritten.
 
 - [ ] **Step 4: Run to verify they pass**
 
