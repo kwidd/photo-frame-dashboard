@@ -207,6 +207,12 @@ meal this repair touches, and still wanted", not "everything to buy". An item ti
 meal — a pantry staple, or an ingredient for an untouched night — belongs in no bucket at all, because
 nothing about it changed and the preview must not imply otherwise.
 
+An item whose needs span an affected meal **and** an unaffected one is `stillNeeded`. The shopper is
+looking at this screen to answer "Wednesday is off, so what changes on my list?", and "you still buy
+this one" is a real answer; leaving it out of every bucket leaves them guessing whether the chicken
+was only for Wednesday. Note what the data cannot support: Todoist grocery items are bare strings
+with no quantity, so `stillNeeded` means "still buy this", never "buy less of it".
+
 - [ ] **Step 1: Write the failing tests**
 
 ```js
