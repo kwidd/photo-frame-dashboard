@@ -75,11 +75,27 @@ Repair = {
 ```
 
 The algorithm, which the signature does not determine: take the changed meal and every meal
-transitively reachable from it through chain edges, in date order — the *chain*. Slide the whole chain
-one night later, preserving its order: the changed night's dish takes the next night, that night's
-dish the one after, and so on. Any dinner displaced by the slide that is not itself a chain member
-goes to `holds`, and so does any chain member that would land after the week's last day. A meal dated
-before `today` is never moved and never displaced.
+transitively reachable from it through chain edges, in date order — the *chain*. The changed night's
+dish moves to the next night. Then, walking the chain in date order, a dependent moves **only if** its
+source's new date is no longer strictly before the dependent's own date; one that is still safely
+later does not move at all, and appears in neither `moves` nor `holds`. A dependent that must move
+goes to its source's new date plus one, and the same test cascades to whatever depends on it. Any
+dinner displaced by a move that is not itself a chain member goes to `holds`, and so does any chain
+member that would land after the week's last day. A meal dated before `today` is never moved and
+never displaced.
+
+The conditional test is the whole point: a Tuesday dish that cooks double for **Friday** does not
+require Friday to move, because leftovers cooked on Wednesday are still there on Friday. Sliding it
+anyway would evict Saturday's dinner for nothing, against the spec's "It does not reshuffle an
+untouched week". For the common adjacent-night chain the test changes nothing.
+
+Any check that comes back `passed: false` makes `ok` false, with a `problems` entry naming it in plain
+language, while `moves`/`holds`/`out` stay populated. The preview hides Approve on `ok: false`, so
+`true` beside a failed check would offer approval on a repair the engine knows is broken. The
+source-first check looks only at edges with an endpoint in `moves` or `holds` — its label says
+*still*, so it asks whether this repair broke an ordering, not whether the week's Todoist data was
+already inconsistent. Without that narrowing one bad pair would make every unrelated repair in the
+week un-approvable, with nothing on screen to explain why.
 
 The three outcomes are disjoint and each means one thing: a meal in `moves` keeps its dish and gets a
 new date; a meal in `holds` loses its date and waits undated in the Meals project; `out` is not a meal
@@ -285,7 +301,7 @@ test('it POSTs the task with a local date string and the bearer token', async ()
   expect(JSON.parse(seen.opt.body)).toEqual({ due_date: '2026-12-02' });
 });
 
-test('clearing a date sends due_string "no date", which is how the API unsets one', async () => {
+test('clearing a date sends due_string "no date"', async () => {
   let body = null;
   const w = createWriter({ token: 't', enabled: true, fetchImpl: async (u, o) => { body = JSON.parse(o.body); return { ok: true, status: 200, json: async () => ({}) }; } });
   await w.setDueDate({ taskId: 'abc', date: null });
@@ -328,7 +344,18 @@ Expected: FAIL, `createWriter` is not exported.
 
 - [ ] **Step 3: Implement `createWriter` in `companion/src/todoist/write.js`**
 
-Format the date as `YYYY-MM-DD` from `getFullYear`/`getMonth`/`getDate`, never `toISOString`, which would shift the day in a negative-offset zone.
+Format the date as `YYYY-MM-DD` from `getFullYear`/`getMonth`/`getDate`, never `toISOString`, which
+would shift the day in a negative-offset zone.
+
+**Checked against the live documentation, 2026-12-03.** Setting a date is confirmed:
+`POST /api/v1/tasks/{task_id}` takes `due_date` (their own sample is `"2025-02-12"`) and `due_string`,
+with `Authorization: Bearer`. **Clearing one is not documented for that endpoint**: `due_date` and
+`due_string` say only "Omit this field to keep it unchanged", with no "Pass null to clear the value" —
+which the neighbouring `assignee_id`, `duration` and `deadline_date` all have — and `due_string: "no
+date"` appears nowhere in the docs. It is a real Todoist natural-language value, but undocumented.
+Keep `"no date"`, and say exactly this in a comment above it, naming the documented alternative:
+`POST /api/v1/sync` with an `item_update` command whose `due` is an Object. No mocked test can settle
+it; the first supervised write below is a hold, which is precisely the check.
 
 - [ ] **Step 4: Run to verify they pass**
 
