@@ -31,7 +31,9 @@ function facts(r) {
 
 export function renderReading(container, { meal, dependents = [], onStartCooking } = {}) {
   const recipe = (meal && meal.recipe) || { ok: false, raw: '' };
-  const head = `${BACK}<h1 class="meal-h">${esc(mealTitle(meal))}</h1>`;
+  // Every meal can say it is not happening; the replan route works out whether that can be repaired.
+  const notHappening = meal && meal.id != null ? `<a class="not-happening" data-not-happening href="#replan/${encodeURIComponent(meal.id)}">This is not happening</a>` : '';
+  const head = `${BACK}<h1 class="meal-h">${esc(mealTitle(meal))}</h1>${notHappening}`;
 
   if (!recipe.ok) {
     // Not in the planner's format: show what is there, offer nothing that depends on structure,

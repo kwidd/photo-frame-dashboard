@@ -40,3 +40,4 @@
 .cook-btn { flex: 1; min-height: 72px; font: inherit; font-size: 24px; font-weight: 600; color: #F4F2F6; background: #26242B; border: 2px solid #55525C; border-radius: var(--radius); }
 .cook-btn.cook-primary { flex: 2; color: var(--cook-ground); background: var(--cook-primary); border-color: var(--cook-primary); }
 .cook-btn:disabled { opacity: .35; }
+.not-happening { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--primary); }

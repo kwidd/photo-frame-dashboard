@@ -1,4 +1,4 @@
-// Hash router plus tab bar. Routes: week, meal/:id, shop, setup. Dependencies are injectable.
+// Hash router plus tab bar. Routes: week, meal/:id, replan/:id, shop, setup. Dependencies are injectable.
 import * as defaultCache from '../store/cache.js';
 import { createClient as defaultCreateClient, TodoistAuthError } from '../todoist/client.js';
 import * as defaultQueue from '../store/queue.js';
@@ -6,9 +6,14 @@ import { loadWeek, DINNER_SECTION } from '../model/week.js';
 import { findProjects, loadGroceryTasks } from '../model/projects.js';
 import { groupList } from '../grocery/group.js';
 import { renderWeek } from '../views/week.js';
-import { renderReading, renderStep } from '../views/meal.js';
+import { renderReading, renderStep, mealTitle } from '../views/meal.js';
 import { renderShop } from '../views/shop.js';
+import { renderReplan } from '../views/replan.js';
+import { repairFor } from '../replan/repair.js';
+import { deltaFor } from '../replan/delta.js';
+import { createWriter as defaultCreateWriter } from '../todoist/write.js';
 import '../css/shop.css';
+import '../css/replan.css'; // also defines .visually-hidden, which the preview's screen-reader text needs
 import { renderSetup } from './setup.js';
 
 export const TOKEN_KEY = 'token';
@@ -27,11 +32,11 @@ const datableMeals = (w) => [
 export function normaliseRoute(route) {
   const r = typeof route === 'string' ? route.replace(/^#\/?/, '') : '';
   if (r === 'week' || r === 'shop' || r === 'setup') return r;
-  if (/^meal\/[^/]+$/.test(r)) return r;
+  if (/^(meal|replan)\/[^/]+$/.test(r)) return r;
   return 'week';
 }
 
-export function mountShell(root, { onRoute = () => {}, cache = defaultCache, createClient = defaultCreateClient, queue = defaultQueue, today } = {}) {
+export function mountShell(root, { onRoute = () => {}, cache = defaultCache, createClient = defaultCreateClient, queue = defaultQueue, today, proposeRepair = repairFor, createWriter = defaultCreateWriter } = {}) {
   root.innerHTML = '<main class="view"></main><nav class="tabs"></nav>';
   const view = root.querySelector('main');
   const tabs = root.querySelector('nav');
@@ -47,7 +52,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   let currentRoute = 'week';
 
   const drawTabs = (route) => {
-    const active = route.startsWith('meal/') ? 'cook' : route;
+    const active = route.startsWith('meal/') ? 'cook' : (route.startsWith('replan/') ? 'week' : route);
     tabs.innerHTML = TABS.map(([r, label]) => {
       const href = r === 'cook' ? cookHref : `#${r}`;
       return `<a href="${href}"${r === active ? ' aria-current="page"' : ''}>${label}</a>`;
@@ -101,11 +106,12 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     if (route === 'setup') { showSetup('', { canRetry: !!token }); return; }
     setupShown = false;
     drawTabs(route);
-    if (route === 'week' || route.startsWith('meal/')) {
+    if (route === 'week' || route.startsWith('meal/') || route.startsWith('replan/')) {
       const client = createClient({ token });
-      let mealId = route.startsWith('meal/') ? route.slice(5) : null;
+      const replan = route.startsWith('replan/');
+      let mealId = route === 'week' ? null : route.slice(replan ? 7 : 5);
       try { if (mealId !== null) mealId = decodeURIComponent(mealId); } catch { /* hand-typed or stale hash: keep the raw id, it will not match a meal */ }
-      const draw = (w) => (mealId === null ? renderWeek(view, w) : drawMeal(w, mealId));
+      const draw = (w) => (mealId === null ? renderWeek(view, w) : (replan ? drawReplan(w, mealId, token) : drawMeal(w, mealId)));
       const paint = (w) => { if (mine !== seq) return; noteTonight(w); draw(w); };
       try {
         paint(await loadWeek({ client, cache, today: today || new Date(), onCached: paint }));
@@ -117,7 +123,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
           onRoute('setup');
           showSetup('Todoist rejected the saved token. Please sign in again.', { canRetry: true });
         } else {
-          view.innerHTML = `<p class="banner banner-error" role="alert">Something went wrong loading the ${mealId === null ? 'week' : 'meal'}.</p><button type="button" data-retry>Try again</button>`;
+          view.innerHTML = `<p class="banner banner-error" role="alert">Something went wrong loading the ${mealId === null ? 'week' : (replan ? 'plan' : 'meal')}.</p><button type="button" data-retry>Try again</button>`;
           view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
         }
       }
@@ -230,19 +236,43 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     }
   }
 
+  const showMissingMeal = () => {
+    const p = document.createElement('p');
+    p.className = 'banner banner-error';
+    p.setAttribute('role', 'alert');
+    p.textContent = 'That meal is not in this week\u2019s plan.';
+    view.replaceChildren(p);
+  };
+
+  // The replan preview: proposes, shows, and applies nothing. Approval and the ordered writes are
+  // wired here later; the writer is built from the injectable factory so the real guard can be tested.
+  function drawReplan(week, id, token) {
+    if (week && week.unavailable) { renderWeek(view, week); return; }
+    const days = Array.isArray(week && week.days) ? week.days : [];
+    const meals = days.flatMap((d) => d.meals);
+    const meal = meals.find((m) => m.id === id);
+    if (!meal) { showMissingMeal(); return; }
+    let repair;
+    try { repair = proposeRepair({ meals, changedId: id, today: today || new Date() }); } catch { repair = null; }
+    if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
+    let delta;
+    try { delta = deltaFor({ repair, tasks: savedGrocery() || [], meals: datableMeals(week), queue }); } catch { delta = undefined; }
+    const writer = createWriter({ token }); // held for the approval path; unused until then
+    const title = mealTitle(meal);
+    renderReplan(view, {
+      repair, delta,
+      said: `${title} is not happening`,
+      onApprove: () => { /* applying the repair is not wired yet: nothing is written from this screen */ },
+      onDiscard: () => { window.location.hash = '#week'; },
+    });
+  }
+
   function drawMeal(week, id) {
     if (week && week.unavailable) { renderWeek(view, week); return; }
     const days = Array.isArray(week && week.days) ? week.days : [];
     const all = days.flatMap((d) => d.meals);
     const meal = all.find((m) => m.id === id);
-    if (!meal) {
-      const p = document.createElement('p');
-      p.className = 'banner banner-error';
-      p.setAttribute('role', 'alert');
-      p.textContent = 'That meal is not in this week\u2019s plan.';
-      view.replaceChildren(p);
-      return;
-    }
+    if (!meal) { showMissingMeal(); return; }
     const byId = new Map(all.map((m) => [m.id, m]));
     const dependents = (week.edges || []).filter((e) => e.fromId === id).map((e) => byId.get(e.toId)).filter(Boolean);
     const show = () => {
