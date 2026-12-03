@@ -281,7 +281,19 @@ unchecked overwrite of whatever someone else moved.
 
 `expectedDate` is the date the caller believes the task currently has. Todoist has no conditional
 update, so the only way to honour it is to read the task first: `setDueDate` GETs `/tasks/{id}`,
-compares `due.date`'s first ten characters to `expectedDate`, and writes only if they match. A
+reads the day `due.date` names, compares it to `expectedDate`, and writes only if they match.
+
+Reading the day is three cases, not one slice. A `"YYYY-MM-DD"` value and a floating
+`"YYYY-MM-DDTHH:MM:SS"` with no zone are already local calendar days, so take the first ten
+characters, as `week.js` does. A zone-suffixed value (`Z` or `±hh:mm`) must go through `new Date(s)`
+and then be formatted as its **local** day: slicing it would yield the UTC day, and near midnight
+that is a different day from the one the household sees. `new Date(string)` is forbidden for
+date-only strings precisely because they are read as UTC midnight; for a zone-suffixed datetime it is
+the correct and unambiguous parse, so the prohibition does not apply there — say so in a comment, or
+the next reader will "fix" it back. Anything unreadable — including a `due` object present with no
+usable `date` — resolves `'collision'`. A safety check that cannot establish which day a task is on
+must refuse rather than assume, because the dangerous direction is a false *match*: a write let
+through against a day nobody verified. A
 mismatch resolves `'collision'` and writes nothing. Omitting `expectedDate` skips the read and the
 check; Task 6 never omits it, including when clearing a date, because a night someone else has already
 moved is exactly the case the check exists for. The extra round trip is worth it: the preview may be
@@ -369,6 +381,14 @@ Run: `npx vitest run test/todoist-write.test.js`
 Expected: FAIL, `createWriter` is not exported.
 
 - [ ] **Step 3: Implement `createWriter` in `companion/src/todoist/write.js`**
+
+Validate `taskId` and `token` immediately after the guard, failing closed with `'rejected'` and no
+request: a falsy `taskId` makes the URL `/api/v1/tasks/`, which is Todoist's **create** endpoint, and
+the collision check passes vacuously there because a task list has no `due.date`. Read the response
+body only on the GET — a write that returns `204 No Content` or an empty `200` must resolve
+`{ ok: true }`, since the first real write anyone makes with this app is a date clear whose response
+shape is undocumented, and reporting a landed clear as a failure invites a retry against a date that
+is already gone.
 
 Format the date as `YYYY-MM-DD` from `getFullYear`/`getMonth`/`getDate`, never `toISOString`, which
 would shift the day in a negative-offset zone.
