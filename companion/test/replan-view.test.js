@@ -129,6 +129,43 @@ describe('renderReplan', () => {
     }
   });
 
+  test('a repair that cannot be applied states no outcome, even if it carries an emptied night', () => {
+    renderReplan(el, { repair: { ...R, ok: false, problems: ['nope'] }, delta: DELTA, said: 'x' });
+    expect(el.textContent).not.toMatch(/no dinner/i);
+    expect(el.querySelector('[data-reason]').textContent).toMatch(/cannot be applied/i);
+    expect(el.querySelector('[data-reason]').textContent).not.toMatch(/depend/i);
+  });
+
+  test('an empty or malformed repair does not claim that no dates change', () => {
+    for (const bad of [undefined, {}, { repair: {} }, { repair: { ok: false, moves: [], holds: [] } }]) {
+      renderReplan(el, bad);
+      expect(el.textContent).not.toMatch(/no dates would change|no dinner/i);
+    }
+  });
+
+  test('dependency is not claimed when no night was emptied, even with several moves', () => {
+    renderReplan(el, { repair: { ...R, out: null }, delta: DELTA, said: 'x' });
+    expect(el.querySelector('[data-reason]').textContent).not.toMatch(/depend/i);
+  });
+
+  test('a single move with an emptied night still says why', () => {
+    renderReplan(el, { repair: { ...R, moves: R.moves.slice(0, 1) }, delta: DELTA, said: 'x' });
+    expect(el.querySelector('[data-reason]').textContent).toMatch(/did not happen/i);
+  });
+
+  test('the emptied night says the dish is no longer on it, which holds whether it moved or was held', () => {
+    renderReplan(el, { repair: R, delta: DELTA, said: 'x' });
+    expect(el.querySelector('[data-out]').textContent).toMatch(/no longer on it/);
+  });
+
+  test('an empty bucket shows no explanatory note', () => {
+    renderReplan(el, { repair: R, delta: { ...DELTA, movedLater: [] }, said: 'x' });
+    const b = el.querySelector('[data-bucket="later"]');
+    expect(b.querySelector('.replan-note')).toBeNull();
+    expect(b.textContent).toMatch(/None/);
+    expect(el.querySelector('[data-bucket="now"] .replan-note')).not.toBeNull();
+  });
+
   test('result is accepted and ignored', () => {
     renderReplan(el, { repair: R, delta: DELTA, said: 'x', result: { ok: true } });
     expect(el.querySelector('[data-approve]')).not.toBeNull();
