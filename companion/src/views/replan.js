@@ -42,7 +42,7 @@ export function renderReplan(container, opts) {
 
   const changes = moves.map((m) => `<li class="replan-change" data-change><span class="replan-title">${esc(m.title)}</span><span class="replan-dates"><span class="replan-from">${esc(when(m.from))}</span> <span aria-hidden="true">→</span><span class="visually-hidden"> moves to </span> <span class="replan-to">${esc(when(m.to))}</span></span></li>`).join('');
   const held = holds.map((h) => `<li class="replan-change replan-hold" data-hold><span class="replan-title">${esc(h.title)}</span><span class="replan-dates">${esc(when(h.from))}: loses its night</span>${h.reason ? `<span class="replan-why">${esc(h.reason)}</span>` : ''}</li>`).join('');
-  const emptied = ok && out
+  const emptied = out
     ? `<p class="replan-out" data-out>${esc(when(out.date))} will have no dinner${out.wasTitle ? ` (${esc(out.wasTitle)} is no longer on it)` : ''}. Nothing is added in its place.</p>`
     : '';
 
@@ -57,7 +57,13 @@ export function renderReplan(container, opts) {
     ? `<button type="button" class="replan-approve" data-approve${applying ? ' disabled' : ''}>${applying ? 'Applying…' : 'Apply these changes'}</button>`
     : '';
 
-  container.innerHTML = `<div class="replan"><h1 class="replan-said" data-said>${esc(said)}</h1><p class="replan-reason" data-reason>${reason}</p>${problemBox}<section class="replan-changes"><h2>Proposed changes</h2><ul class="replan-list">${changes}${held}</ul>${emptied}${ok && !changes && !held && !out ? '<p class="replan-none">No dates would change.</p>' : ''}</section><section class="replan-groceries"><h2>Groceries</h2>${BUCKETS.map((b) => bucket(b, delta)).join('')}</section>${checksPanel}<div class="replan-actions">${approve}<button type="button" class="replan-discard" data-discard>Discard, change nothing</button></div></div>`;
+  // A repair that cannot be applied changes nothing, so it states no outcome at all: no changes, holds,
+  // emptied night or groceries. Only the reason, the problems, the checks and discard remain.
+  const outcome = ok
+    ? `<section class="replan-changes"><h2>Proposed changes</h2><ul class="replan-list">${changes}${held}</ul>${emptied}${!changes && !held && !out ? '<p class="replan-none">No dates would change.</p>' : ''}</section><section class="replan-groceries"><h2>Groceries</h2>${BUCKETS.map((b) => bucket(b, delta)).join('')}</section>`
+    : '';
+
+  container.innerHTML = `<div class="replan"><h1 class="replan-said" data-said>${esc(said)}</h1><p class="replan-reason" data-reason>${reason}</p>${problemBox}${outcome}${checksPanel}<div class="replan-actions">${approve}<button type="button" class="replan-discard" data-discard>Discard, change nothing</button></div></div>`;
 
   const approveEl = container.querySelector('[data-approve]');
   if (approveEl) approveEl.addEventListener('click', () => { if (!applying && typeof onApprove === 'function') onApprove(); });

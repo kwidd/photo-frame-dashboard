@@ -129,11 +129,18 @@ describe('renderReplan', () => {
     }
   });
 
-  test('a repair that cannot be applied states no outcome, even if it carries an emptied night', () => {
-    renderReplan(el, { repair: { ...R, ok: false, problems: ['nope'] }, delta: DELTA, said: 'x' });
-    expect(el.textContent).not.toMatch(/no dinner/i);
+  test('a repair that cannot be applied renders no outcome at all, only why and the way off', () => {
+    const repair = { ...R, ok: false, problems: ['Check failed: ordering'], checks: [{ label: 'No night has two dinners', passed: false }] };
+    renderReplan(el, { repair, delta: DELTA, said: 'Tuesday, off' });
+    const text = el.textContent;
+    for (const outcome of [/loses its night/i, /no longer needed/i, /no longer on it/i, /no dates would change/i, /no dinner/i, /depend/i, /Already bought/i, /later week/i, /Still to buy/i,
+      /Tikka cook/, /Tikka leftovers bowl/, /Soup night/, /Rice/, /Kale/, /Lentils/]) expect(text).not.toMatch(outcome);
+    expect(el.querySelector('[data-change],[data-hold],[data-out],[data-bucket]')).toBeNull();
+    expect(el.querySelector('[data-problems]').textContent).toMatch(/Check failed: ordering/);
+    expect(el.querySelector('[data-checks]').textContent).toMatch(/Checked by the app/);
+    expect(el.querySelector('[data-checks]').textContent).toMatch(/failed/);
     expect(el.querySelector('[data-reason]').textContent).toMatch(/cannot be applied/i);
-    expect(el.querySelector('[data-reason]').textContent).not.toMatch(/depend/i);
+    expect(el.querySelector('[data-discard]')).not.toBeNull();
   });
 
   test('an empty or malformed repair does not claim that no dates change', () => {
