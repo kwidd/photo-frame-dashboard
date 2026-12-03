@@ -89,7 +89,17 @@ could read the token out of storage and then write. So:
   this on a host that serves other people's content from the same origin.
 - `public/_headers` ships a `Content-Security-Policy` with no `unsafe-inline` and no
   `unsafe-eval`, plus `Referrer-Policy` and `X-Content-Type-Options`, exactly for this
-  reason. Keep it.
+  reason. Keep it. Confirmed applied on a real Workers static-assets deployment, which
+  is worth re-checking after any change to the build output or `wrangler.jsonc`:
+
+  ```sh
+  curl -sI https://<your-deployment>/ | grep -i content-security-policy
+  ```
+
+  `connect-src` is pinned to `'self'` and `https://api.todoist.com`, so script running
+  on this origin cannot post the stored token to any other host. That pin is the main
+  thing protecting a full-scope token; do not widen it to add an analytics or error
+  reporting endpoint without deciding you accept that.
 - To revoke, reset the token in Todoist's developer settings. Clearing the site's data
   in the browser removes the stored copy — along with any unsynced local ticks.
 
