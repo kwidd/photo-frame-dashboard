@@ -148,11 +148,50 @@ describe('replan route', () => {
     expect(calls.map((c) => c.taskId)).toEqual(['tue', 'wed']);
   });
 
-  test('a writer that throws leaves a warning on screen, not a claim that it worked', async () => {
+  test('a run where every write collided does not claim that a Todoist change stands', async () => {
+    const s = setup({ createWriter: () => ({ setDueDate: async () => ({ ok: false, reason: 'collision' }) }) });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Nothing was changed in Todoist/i);
+    expect(s.root.querySelector('[data-collisions]').textContent).toMatch(/Harbour Bean Tray/);
+    expect(s.root.querySelector('[data-plan-unpublished]')).toBeNull();
+    expect(s.root.textContent).not.toMatch(/Todoist change stands/i);
+  });
+
+  test('a run where every write failed does not claim that a Todoist change stands', async () => {
+    const s = setup({ createWriter: () => ({ setDueDate: async () => ({ ok: false, reason: 'rejected' }) }) });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Nothing was changed in Todoist/i);
+    expect(s.root.querySelector('[data-failed]').textContent).toMatch(/Harbour Bean Tray/);
+    expect(s.root.querySelector('[data-plan-unpublished]')).toBeNull();
+    expect(s.root.textContent).not.toMatch(/Todoist change stands/i);
+  });
+
+  test('a writer that throws names every night as unchanged, and claims nothing landed', async () => {
     const s = setup({ createWriter: () => ({ setDueDate: async () => { throw new Error('boom'); } }) });
     await s.shell.go('replan/tue');
     s.root.querySelector('[data-approve]').click();
     await tick();
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Nothing was changed in Todoist/i);
+    expect(s.root.querySelector('[data-failed]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night/);
+    expect(s.root.querySelector('[data-plan-unpublished]')).toBeNull();
+  });
+
+  // The last resort: a repair whose entries are not describable cannot be reported night by night,
+  // so the screen says only what it knows. Reachable because proposeRepair is an injected seam.
+  test('a repair with an unusable entry leaves a warning, not an exception or a false claim', async () => {
+    const calls = [];
+    const s = setup({
+      proposeRepair: () => ({ ok: true, out: null, moves: [null], holds: [], checks: [], problems: [] }),
+      createWriter: () => ({ setDueDate: async (a) => { calls.push(a); return { ok: true }; } }),
+    });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(calls).toEqual([]);
     expect(s.root.textContent).toMatch(/went wrong applying/i);
     expect(s.root.querySelector('[data-applied-list]')).toBeNull();
   });

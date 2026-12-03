@@ -194,12 +194,13 @@ describe('notices look different from failures', () => {
 
   test('every banner in the app declares which kind it is', async () => {
     const { readFileSync, readdirSync } = await import('node:fs');
-    const files = ['views/week.js', 'views/shop.js', 'views/meal.js', 'views/replan.js', 'app/shell.js', 'app/setup.js'];
-    expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['meal.js', 'replan.js', 'shop.js', 'week.js']);
+    const files = ['views/week.js', 'views/shop.js', 'views/meal.js', 'views/replan.js', 'views/applied.js', 'app/shell.js', 'app/setup.js'];
+    expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['applied.js', 'meal.js', 'replan.js', 'shop.js', 'week.js']);
     for (const f of files) {
       const src = readFileSync(`${process.cwd()}/src/${f}`, 'utf8');
-      // Both spellings: markup strings (class="banner ...") and DOM assignments (className = 'banner ...').
-      const forms = [...src.matchAll(/class="banner([^"]*)"/g), ...src.matchAll(/className\s*=\s*(['"`])banner([^'"`]*)\1/g)]
+      // Both spellings: markup strings (class="banner ...") and any string literal starting with
+      // `banner`, which covers a className assignment and a class passed to a helper alike.
+      const forms = [...src.matchAll(/class="banner([^"]*)"/g), ...src.matchAll(/(['"`])banner([^'"`]*)\1/g)]
         .map((m) => [m[0], m[2] ?? m[1]]);
       for (const [text, kind] of forms) {
         expect(kind, `${f}: ${text}`).toMatch(/banner-(error|warn|info)/);

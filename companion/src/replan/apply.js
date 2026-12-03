@@ -17,7 +17,10 @@
 const noEndpoint = async () => ({ ok: false, reason: 'no-endpoint' });
 
 const list = (v) => (Array.isArray(v) ? v : []);
-const named = ({ mealId, title }) => ({ mealId, title });
+const dated = (d) => d instanceof Date && !Number.isNaN(d.getTime());
+// `date` is the date this write was for: the new date for a move, null for a hold. The second write
+// is handed the applied entries, and a list of ids could not say what the week now is.
+const outcome = (w) => ({ mealId: w.entry.mealId, title: w.entry.title, date: w.date });
 
 const result = (fields) => ({
   blocked: false, applied: [], failed: [], collisions: [], refused: false, planPublished: false, planReason: null, ...fields,
@@ -31,6 +34,9 @@ export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpo
     return result({ refused: true, planReason: 'repair-not-ok' });
   }
 
+  // Built before anything is written, so a repair carrying an entry that is not an object throws
+  // here, with nothing sent. There is no mealId or title on such an entry to report night by night,
+  // so the caller says only what it knows rather than naming undefined dishes.
   const writes = [
     ...list(repair.moves).map((m) => ({ entry: m, date: m.to })),
     ...list(repair.holds).map((h) => ({ entry: h, date: null })),
@@ -40,19 +46,38 @@ export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpo
   const failed = [];
   const collisions = [];
   let blocked = false;
+  let attempted = 0;
 
-  for (const [i, w] of writes.entries()) {
-    // `expectedDate` is the date the preview showed, holds included: a night moved in Todoist since
-    // then collides rather than being overwritten. Todoist state wins.
-    const r = await writer.setDueDate({ taskId: w.entry.mealId, date: w.date, expectedDate: w.entry.from });
-    if (r && r.ok === true) applied.push(named(w.entry));
-    else if (r && r.reason === 'collision') collisions.push(named(w.entry));
-    else if (r && r.reason === 'disabled' && i === 0) {
-      // The capability guard is off, so nothing was attempted. That is not a failure of the repair
-      // and must not be reported as one. Stop here rather than issuing writes that cannot happen.
+  for (const w of writes) {
+    // `from` is the date the preview showed, and the only thing that makes this write conditional:
+    // write.js skips its collision check entirely when `expectedDate` is undefined, so an entry
+    // without a usable `from` would overwrite whatever Todoist now holds. Refuse it here instead,
+    // and fail closed on null too — a repair that means "expect no date" should say so loudly
+    // rather than quietly write unguarded. `mealId` needs no check: write.js already rejects an
+    // empty or non-string taskId before it issues any request.
+    if (!dated(w.entry.from)) { failed.push({ ...outcome(w), reason: 'bad-entry' }); continue; }
+    attempted += 1;
+    // `expectedDate` is that date, holds included: a night moved in Todoist since the preview
+    // collides rather than being overwritten. Todoist state wins.
+    let r;
+    try {
+      r = await writer.setDueDate({ taskId: w.entry.mealId, date: w.date, expectedDate: w.entry.from });
+    } catch {
+      // write.js never throws, but `writer` is a seam. Give this entry a verdict and carry on, so
+      // the run still names everything that landed; stopping would leave the rest reported as
+      // neither attempted nor failed.
+      failed.push({ ...outcome(w), reason: 'threw' });
+      continue;
+    }
+    if (r && r.ok === true) applied.push(outcome(w));
+    else if (r && r.reason === 'collision') collisions.push(outcome(w));
+    else if (r && r.reason === 'disabled' && attempted === 1) {
+      // The capability guard is off, so write.js made no request at all. That is not a failure of
+      // the repair and must not be reported as one. Stop rather than issuing writes that cannot
+      // happen. Counted in writes actually issued, so an entry refused above does not consume this.
       blocked = true;
       break;
-    } else failed.push({ ...named(w.entry), reason: (r && r.reason) || 'rejected' });
+    } else failed.push({ ...outcome(w), reason: (r && r.reason) || 'rejected' });
   }
 
   // Nothing reached Todoist, so there is no change for the planner to record. Publishing one would

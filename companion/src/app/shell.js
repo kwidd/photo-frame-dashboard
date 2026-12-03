@@ -9,6 +9,7 @@ import { renderWeek } from '../views/week.js';
 import { renderReading, renderStep, mealTitle } from '../views/meal.js';
 import { renderShop } from '../views/shop.js';
 import { renderReplan } from '../views/replan.js';
+import { renderApplied } from '../views/applied.js';
 import { repairFor } from '../replan/repair.js';
 import { deltaFor } from '../replan/delta.js';
 import { applyRepair } from '../replan/apply.js';
@@ -268,56 +269,6 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     return saved ? { tasks: saved, state: 'stale' } : { tasks: [], state: 'unreadable' };
   }
 
-  // What an approved repair actually did, in place of the proposal it came from: the proposal is no
-  // longer a proposal, and nothing is retried, so a second tap must not re-issue writes. Titles come
-  // from Todoist, so each one is set as text and never as markup.
-  function renderApplied(said, result) {
-    const el = document.createElement('div');
-    el.className = 'replan replan-result';
-    const heading = document.createElement('h1');
-    heading.className = 'replan-said';
-    heading.textContent = said;
-    el.append(heading);
-    const say = (cls, attr, role, text) => {
-      const p = document.createElement('p');
-      p.className = cls;
-      p.setAttribute(attr, '');
-      if (role) p.setAttribute('role', role);
-      p.textContent = text;
-      el.append(p);
-    };
-    const names = (entries) => entries.map((e) => e.title).join(', ');
-    if (result.blocked || result.refused) {
-      // Nothing was attempted, so the screen states only that, and names no failure of the repair.
-      say('banner banner-warn', 'data-nothing-changed', 'status', result.blocked
-        ? 'This app is not allowed to change your Todoist plan, so nothing was changed.'
-        : 'This plan cannot be applied, so nothing was changed.');
-    } else {
-      say('replan-reason', 'data-applied-list', null, result.applied.length
-        ? `Changed in Todoist: ${names(result.applied)}.`
-        : 'Nothing was changed in Todoist.');
-      if (result.collisions.length) {
-        say('banner banner-warn', 'data-collisions', 'status',
-          `Already moved in Todoist since this preview, so left alone: ${names(result.collisions)}.`);
-      }
-      if (result.failed.length) {
-        say('banner banner-error', 'data-failed', 'alert',
-          `Could not be changed: ${names(result.failed)}. Nothing was tried again; check these in Todoist.`);
-      }
-      if (!result.planPublished) {
-        say('banner banner-warn', 'data-plan-unpublished', 'status',
-          'The planner has not been updated, so next week’s plan does not know about this yet. The Todoist change stands.');
-      }
-    }
-    const back = document.createElement('button');
-    back.type = 'button';
-    back.setAttribute('data-back', '');
-    back.textContent = 'Back to the week';
-    back.addEventListener('click', () => { window.location.hash = '#week'; });
-    el.append(back);
-    view.replaceChildren(el);
-  }
-
   // The replan preview, and the one place in the app where approval turns into writes. The writer is
   // built from the injectable factory so the real guard is what the route is tested against.
   // `isCurrent` says whether this route is still the one on screen; a write outlives a route change.
@@ -339,13 +290,15 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     const approve = async () => {
       if (applying) return; // one run per approval: nothing here is retried
       applying = true;
-      paint(); // the button says "Applying…" while the writes are in flight
+      paintPreview(); // the button says "Applying…" while the writes are in flight
       let result;
       try {
         result = await applyRepair({ repair, writer });
       } catch {
-        // applyRepair is handed an injected writer, so a throw is possible and what landed is then
-        // unknown. Saying so is the only honest outcome; guessing would be worse.
+        // The last resort. applyRepair gives every entry a verdict, a writer that throws included,
+        // so this is reached only by a repair whose entries it cannot even describe — possible
+        // because proposeRepair is a seam. What landed is then unknown, and saying so is the only
+        // honest outcome; guessing would be worse. A throw must also not escape a click listener.
         applying = false;
         if (!isCurrent()) return;
         view.innerHTML = '<p class="banner banner-error" role="alert">Something went wrong applying this plan. Check the dates in Todoist before trying again.</p>';
@@ -353,10 +306,10 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       }
       applying = false;
       if (!isCurrent()) return;
-      renderApplied(said, result);
+      renderApplied(view, { said, result, onBack: () => { window.location.hash = '#week'; } });
     };
 
-    const paint = () => {
+    const paintPreview = () => {
       renderReplan(view, {
         repair, delta, said, applying,
         onApprove: approve,
@@ -381,7 +334,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       }
     };
 
-    paint();
+    paintPreview();
   }
 
   function drawMeal(week, id) {

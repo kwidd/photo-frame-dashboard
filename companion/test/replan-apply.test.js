@@ -65,6 +65,78 @@ describe('applying an approved repair', () => {
     expect(todoist.dates.get('thu')).toBeNull();
   });
 
+  // write.js skips its collision check entirely when `expectedDate` is undefined, so an entry
+  // without a usable `from` would overwrite whatever Todoist now holds. The in-process engine always
+  // sets `from`, but `proposeRepair` is a seam a Worker-supplied repair drops into.
+  test('an entry with no usable date to expect is refused here, before any request', async () => {
+    for (const from of [undefined, null, new Date(NaN), '2026-12-01', 0]) {
+      const seen = [];
+      const r = await applyRepair({
+        repair: { ...R, moves: [{ mealId: 'tue', title: 'Harbour Bean Tray', from, to: D('2026-12-02') }], holds: [] },
+        writer: { setDueDate: async (a) => { seen.push(a); return { ok: true }; } },
+      });
+      expect(seen, String(from)).toEqual([]);
+      expect(r.failed.map((f) => f.reason), String(from)).toEqual(['bad-entry']);
+      expect(r.applied, String(from)).toEqual([]);
+    }
+  });
+
+  test('a held entry with no usable date to expect is refused the same way', async () => {
+    const seen = [];
+    const r = await applyRepair({
+      repair: { ...R, moves: [], holds: [{ mealId: 'thu', title: 'Thursday Bean Pie', reason: 'x' }] },
+      writer: { setDueDate: async (a) => { seen.push(a); return { ok: true }; } },
+    });
+    expect(seen).toEqual([]);
+    expect(r.failed).toEqual([{ mealId: 'thu', title: 'Thursday Bean Pie', date: null, reason: 'bad-entry' }]);
+  });
+
+  test('one bad entry does not stop the entries around it', async () => {
+    const seen = [];
+    const r = await applyRepair({
+      repair: { ...R, moves: [R.moves[0], { ...R.moves[1], from: undefined }] },
+      writer: { setDueDate: async (a) => { seen.push(a); return { ok: true }; } },
+    });
+    expect(seen.map((s) => s.taskId)).toEqual(['tue', 'thu']);
+    expect(r.applied.map((a) => a.mealId)).toEqual(['tue', 'thu']);
+    expect(r.failed.map((f) => [f.mealId, f.reason])).toEqual([['wed', 'bad-entry']]);
+  });
+
+  test('a writer that throws gives that entry a verdict and the run carries on', async () => {
+    let n = 0;
+    const r = await applyRepair({
+      repair: R,
+      writer: { setDueDate: async () => { if (++n === 2) throw new Error('boom'); return { ok: true }; } },
+    });
+    expect(n).toBe(3); // the third entry was still attempted
+    expect(r.applied.map((a) => a.mealId)).toEqual(['tue', 'thu']);
+    expect(r.failed.map((f) => [f.mealId, f.reason])).toEqual([['wed', 'threw']]);
+  });
+
+  test('the guard being off on the first write actually issued is still blocked', async () => {
+    // The Tuesday move is refused locally, so the Wednesday hold is the first write attempted.
+    let n = 0;
+    const r = await applyRepair({
+      repair: { ...R, moves: [{ ...R.moves[0], from: null }], holds: [R.moves[1]] },
+      writer: { setDueDate: async () => { n++; return { ok: false, reason: 'disabled' }; } },
+    });
+    expect(n).toBe(1);
+    expect(r.blocked).toBe(true);
+    expect(r.failed.map((f) => f.reason)).toEqual(['bad-entry']);
+    expect(r.planReason).toBe('blocked');
+  });
+
+  test('every outcome entry carries the date that write was for', async () => {
+    let n = 0;
+    const r = await applyRepair({
+      repair: R,
+      writer: { setDueDate: async () => { n += 1; if (n === 2) return { ok: false, reason: 'collision' }; if (n === 3) return { ok: false, reason: 'rejected' }; return { ok: true }; } },
+    });
+    expect(r.applied).toEqual([{ mealId: 'tue', title: 'Harbour Bean Tray', date: D('2026-12-02') }]);
+    expect(r.collisions).toEqual([{ mealId: 'wed', title: 'Flatbread Night', date: D('2026-12-03') }]);
+    expect(r.failed).toEqual([{ mealId: 'thu', title: 'Thursday Bean Pie', date: null, reason: 'rejected' }]);
+  });
+
   test('a partial failure names what landed and what did not, and retries nothing', async () => {
     let n = 0;
     const r = await applyRepair({ repair: R, writer: { setDueDate: async () => (++n === 2 ? { ok: false, reason: 'rejected' } : { ok: true }) } });
@@ -154,7 +226,9 @@ describe('applying an approved repair', () => {
       expect(r.planReason).toBe('no-endpoint');
     });
 
-    test('reports what landed, not what was proposed', async () => {
+    // A list of ids cannot express what the week now is, which is the whole reason this write
+    // exists, so each entry carries the date it set: the new date for a move, null for a hold.
+    test('reports what landed, with its dates, not what was proposed', async () => {
       let n = 0;
       let got = null;
       const r = await applyRepair({
@@ -162,7 +236,10 @@ describe('applying an approved repair', () => {
         writer: { setDueDate: async () => (++n === 2 ? { ok: false, reason: 'rejected' } : { ok: true }) },
         publishRevisedPlan: async (arg) => { got = arg; return { ok: true }; },
       });
-      expect(got.applied.map((a) => a.mealId)).toEqual(['tue', 'thu']);
+      expect(got.applied).toEqual([
+        { mealId: 'tue', title: 'Harbour Bean Tray', date: D('2026-12-02') },
+        { mealId: 'thu', title: 'Thursday Bean Pie', date: null },
+      ]);
       expect(r.planPublished).toBe(true);
       expect(r.planReason).toBeNull();
     });
