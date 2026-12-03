@@ -194,8 +194,8 @@ describe('notices look different from failures', () => {
 
   test('every banner in the app declares which kind it is', async () => {
     const { readFileSync, readdirSync } = await import('node:fs');
-    const files = ['views/week.js', 'views/shop.js', 'views/meal.js', 'app/shell.js', 'app/setup.js'];
-    expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['meal.js', 'shop.js', 'week.js']);
+    const files = ['views/week.js', 'views/shop.js', 'views/meal.js', 'views/replan.js', 'app/shell.js', 'app/setup.js'];
+    expect(readdirSync(`${process.cwd()}/src/views`).sort()).toEqual(['meal.js', 'replan.js', 'shop.js', 'week.js']);
     for (const f of files) {
       const src = readFileSync(`${process.cwd()}/src/${f}`, 'utf8');
       // Both spellings: markup strings (class="banner ...") and DOM assignments (className = 'banner ...').

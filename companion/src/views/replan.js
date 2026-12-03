@@ -1,0 +1,61 @@
+// Replan preview: the screen a person reads before any date in the shared project is changed. It
+// states only what the repair it was given says, shows every change as before and after, and offers
+// discard even when the repair cannot be approved. `result` is accepted and ignored: the outcome of
+// an applied repair is rendered elsewhere. All Todoist-sourced text (titles, item names, reasons) is escaped.
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const list = (v) => (Array.isArray(v) ? v : []);
+const when = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? DAY.format(d) : 'an unknown day');
+
+const BUCKETS = [
+  ['now', 'stillNeeded', 'Still to buy', 'These are still cooked this week.'],
+  ['stranded', 'strandedBought', 'Already bought, no longer needed this week', 'Their dinner loses its night.'],
+  ['later', 'movedLater', 'Can wait for a later week', 'Not bought yet, and their dinner loses its night.'],
+];
+
+function bucket([id, field, heading, note], delta) {
+  const items = list(delta && delta[field]).filter((i) => i && typeof i === 'object');
+  const rows = items.length
+    ? `<ul class="replan-items">${items.map((i) => `<li>${esc(i.name)}${i.mealTitle ? ` <span class="replan-for">for ${esc(i.mealTitle)}</span>` : ''}</li>`).join('')}</ul>`
+    : '<p class="replan-none">None.</p>';
+  return `<section class="replan-bucket" data-bucket="${id}"><h3>${heading}</h3><p class="replan-note">${note}</p>${rows}</section>`;
+}
+
+export function renderReplan(container, opts) {
+  const { repair, delta, said, onApprove, onDiscard, applying = false } = opts && typeof opts === 'object' ? opts : {};
+  const r = repair && typeof repair === 'object' ? repair : {};
+  const ok = r.ok === true;
+  const moves = list(r.moves).filter((m) => m && typeof m === 'object');
+  const holds = list(r.holds).filter((h) => h && typeof h === 'object');
+  const checks = list(r.checks).filter((c) => c && typeof c === 'object');
+  const problems = list(r.problems);
+  const out = r.out && typeof r.out === 'object' ? r.out : null;
+
+  // "Depend" is only true when something other than the changed dinner itself is on the move.
+  const reason = moves.length > 1
+    ? 'Later nights depend on the dinner that did not happen, so they slide to stay after it.'
+    : 'Only the changes below are proposed.';
+
+  const changes = moves.map((m) => `<li class="replan-change" data-change><span class="replan-title">${esc(m.title)}</span><span class="replan-dates"><span class="replan-from">${esc(when(m.from))}</span> <span aria-hidden="true">→</span><span class="visually-hidden"> moves to </span> <span class="replan-to">${esc(when(m.to))}</span></span></li>`).join('');
+  const held = holds.map((h) => `<li class="replan-change replan-hold" data-hold><span class="replan-title">${esc(h.title)}</span><span class="replan-dates">${esc(when(h.from))}: loses its night</span>${h.reason ? `<span class="replan-why">${esc(h.reason)}</span>` : ''}</li>`).join('');
+  const emptied = out
+    ? `<p class="replan-out" data-out>${esc(when(out.date))} will have no dinner${out.wasTitle ? ` (${esc(out.wasTitle)} is moved off it)` : ''}. Nothing is added in its place.</p>`
+    : '';
+
+  const checksPanel = checks.length
+    ? `<section class="replan-checks" data-checks><h2>Checked by the app</h2><ul>${checks.map((c) => `<li data-passed="${c.passed === true}"><span aria-hidden="true">${c.passed === true ? '✓' : '✗'}</span> ${esc(c.label)}${c.passed === true ? '' : ' <strong>(failed)</strong>'}</li>`).join('')}</ul></section>`
+    : '';
+  const problemBox = problems.length
+    ? `<div class="banner banner-error replan-problems" data-problems role="alert"><p>This cannot be applied.</p><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`
+    : (ok ? '' : '<div class="banner banner-error replan-problems" data-problems role="alert"><p>This cannot be applied.</p></div>');
+
+  const approve = ok
+    ? `<button type="button" class="replan-approve" data-approve${applying ? ' disabled' : ''}>${applying ? 'Applying…' : 'Apply these changes'}</button>`
+    : '';
+
+  container.innerHTML = `<div class="replan"><h1 class="replan-said" data-said>${esc(said)}</h1><p class="replan-reason" data-reason>${reason}</p>${problemBox}<section class="replan-changes"><h2>Proposed changes</h2><ul class="replan-list">${changes}${held}</ul>${emptied}${!changes && !held && !out ? '<p class="replan-none">No dates would change.</p>' : ''}</section><section class="replan-groceries"><h2>Groceries</h2>${BUCKETS.map((b) => bucket(b, delta)).join('')}</section>${checksPanel}<div class="replan-actions">${approve}<button type="button" class="replan-discard" data-discard>Discard, change nothing</button></div></div>`;
+
+  const approveEl = container.querySelector('[data-approve]');
+  if (approveEl) approveEl.addEventListener('click', () => { if (!applying && typeof onApprove === 'function') onApprove(); });
+  container.querySelector('[data-discard]').addEventListener('click', () => { if (typeof onDiscard === 'function') onDiscard(); });
+}

@@ -1,0 +1,33 @@
+.replan { padding: var(--gutter); display: grid; gap: 16px; }
+.replan h1, .replan h2, .replan h3 { margin: 0; }
+.replan-said { font-family: var(--font-display); font-size: 1.4rem; }
+.replan h2 { font-size: 1.1rem; margin-bottom: 8px; }
+.replan h3 { font-size: 1rem; }
+.replan-reason, .replan-note { margin: 0; color: var(--ink-2); }
+.replan-note { font-size: .9rem; }
+.replan-list, .replan-items, .replan-checks ul, .replan-problems ul { list-style: none; margin: 0; padding: 0; }
+.replan-problems ul { margin-top: 6px; }
+.replan-problems p { margin: 0; font-weight: 600; }
+.replan-change { display: grid; gap: 2px; padding: 10px 12px; margin-bottom: 6px; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); }
+.replan-title { font-weight: 600; }
+.replan-dates { color: var(--ink-2); }
+.replan-to { color: var(--primary); font-weight: 600; }
+.replan-hold { border-left: 4px solid var(--deferred); }
+.replan-hold .replan-dates { color: var(--deferred); }
+.replan-why { font-size: .9rem; color: var(--ink-2); }
+.replan-out { margin: 8px 0 0; padding: 10px 12px; border: 1px dashed var(--ink-2); border-radius: var(--radius); }
+.replan-bucket { margin-bottom: 12px; }
+.replan-bucket[data-bucket='stranded'] h3 { color: var(--error); }
+.replan-bucket[data-bucket='later'] h3 { color: var(--deferred); }
+.replan-items li { padding: 6px 0; border-bottom: 1px solid var(--rule); }
+.replan-for { color: var(--ink-2); font-size: .9rem; }
+.replan-none { margin: 4px 0 0; color: var(--ink-2); }
+.replan-checks { padding: 10px 12px; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); }
+.replan-checks li { padding: 4px 0; }
+.replan-checks li[data-passed='false'] { color: var(--error); }
+.replan-actions { display: grid; gap: 8px; }
+.replan-approve, .replan-discard { min-height: 52px; font: inherit; font-weight: 600; border-radius: var(--radius); border: 1px solid var(--primary); }
+.replan-approve { color: var(--on-primary); background: var(--primary); }
+.replan-approve:disabled { opacity: .6; }
+.replan-discard { color: var(--ink); background: var(--card); border-color: var(--rule); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
