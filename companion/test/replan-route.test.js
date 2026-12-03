@@ -23,6 +23,10 @@ function setup({ token = 'tok', client: c = client, proposeRepair, createWriter 
   return { root, cache, shell: mountShell(root, opts) };
 }
 
+// One macrotask: every awaited step in the apply path is a resolved promise, so the whole run has
+// drained by the time a timer fires.
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
 beforeEach(() => { window.location.hash = ''; });
 
 describe('replan route', () => {
@@ -85,15 +89,84 @@ describe('replan route', () => {
     expect(s.root.textContent).toMatch(/not in this week/i);
   });
 
-  test('the injected writer factory is used, and approve writes nothing yet', async () => {
+  // The fixture week chains Tuesday's tray to Thursday's pie, so skipping Tuesday slides the tray to
+  // Wednesday and that displaces Wednesday's own dinner, which loses its date.
+  test('approving sends the repair through the injected writer, moves before holds', async () => {
     const calls = [];
     let built = 0;
-    const s = setup({ createWriter: () => { built += 1; return { setDueDate: async (...a) => { calls.push(a); return { ok: true }; } }; } });
+    const s = setup({ createWriter: () => { built += 1; return { setDueDate: async (a) => { calls.push(a); return { ok: true }; } }; } });
     await s.shell.go('replan/tue');
     expect(built).toBe(1);
     s.root.querySelector('[data-approve]').click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(calls).toEqual([]);
+    await tick();
+    expect(calls.map((c) => c.taskId)).toEqual(['tue', 'wed']);
+    expect(calls.map((c) => (c.date === null ? 'clear' : 'set'))).toEqual(['set', 'clear']);
+    expect(calls.every((c) => c.expectedDate instanceof Date)).toBe(true);
+  });
+
+  test('after applying, the screen says the planner has not been told', async () => {
+    const s = setup({ createWriter: () => ({ setDueDate: async () => ({ ok: true }) }) });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(s.root.textContent).toMatch(/planner has not been updated/i);
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray/);
+    expect(s.root.querySelector('[data-approve]')).toBeNull(); // the proposal is no longer a proposal
+  });
+
+  test('a blocked write says nothing was changed, and names no failure', async () => {
+    const s = setup({ createWriter: () => ({ setDueDate: async () => ({ ok: false, reason: 'disabled' }) }) });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(s.root.querySelector('[data-nothing-changed]').textContent).toMatch(/not allowed to change/i);
+    expect(s.root.querySelector('[data-failed]')).toBeNull();
+    expect(s.root.textContent).not.toMatch(/planner has not been updated/i);
+  });
+
+  test('a half-applied repair names both what landed and what did not', async () => {
+    let n = 0;
+    const s = setup({ createWriter: () => ({ setDueDate: async () => (++n === 2 ? { ok: false, reason: 'rejected' } : { ok: true }) }) });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray/);
+    expect(s.root.querySelector('[data-failed]').textContent).toMatch(/Flatbread Night/);
+  });
+
+  test('tapping approve twice runs the writes once', async () => {
+    const calls = [];
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const s = setup({ createWriter: () => ({ setDueDate: async (a) => { calls.push(a); await gate; return { ok: true }; } }) });
+    await s.shell.go('replan/tue');
+    const approve = s.root.querySelector('[data-approve]');
+    approve.click();
+    approve.click();
+    release();
+    await tick();
+    expect(calls.map((c) => c.taskId)).toEqual(['tue', 'wed']);
+  });
+
+  test('a writer that throws leaves a warning on screen, not a claim that it worked', async () => {
+    const s = setup({ createWriter: () => ({ setDueDate: async () => { throw new Error('boom'); } }) });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(s.root.textContent).toMatch(/went wrong applying/i);
+    expect(s.root.querySelector('[data-applied-list]')).toBeNull();
+  });
+
+  test('a write still in flight when the route changes cannot paint over the new screen', async () => {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const s = setup({ createWriter: () => ({ setDueDate: async () => { await gate; return { ok: true }; } }) });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await s.shell.go('week');
+    release();
+    await tick();
+    expect(s.root.querySelector('[data-applied-list]')).toBeNull();
   });
 
   test('a stale replan paint cannot overwrite a newer route', async () => {

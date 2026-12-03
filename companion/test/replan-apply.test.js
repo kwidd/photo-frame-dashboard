@@ -1,0 +1,207 @@
+import { describe, expect, test } from 'vitest';
+import { applyRepair } from '../src/replan/apply.js';
+
+// Shared fixture calendar: today is Tuesday 2026-12-01, so the week runs Mon 2026-11-30 .. Sun 2026-12-06.
+const D = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+const dayKey = (d) => (d instanceof Date
+  ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  : String(d));
+
+// Two nights slide and a third loses its date: the shape that makes move-before-hold observable.
+const R = {
+  ok: true,
+  out: { date: D('2026-12-01'), wasTitle: 'Harbour Bean Tray' },
+  moves: [
+    { mealId: 'tue', title: 'Harbour Bean Tray', from: D('2026-12-01'), to: D('2026-12-02') },
+    { mealId: 'wed', title: 'Flatbread Night', from: D('2026-12-02'), to: D('2026-12-03') },
+  ],
+  holds: [{ mealId: 'thu', title: 'Thursday Bean Pie', from: D('2026-12-03'), reason: 'It would land after the last day of the week.' }],
+  checks: [{ label: 'No night has two dinners', passed: true }],
+  problems: [],
+};
+
+// Stands in for the one write verb, with Todoist's rule as write.js implements it: the write lands
+// only if the task's due date is still the one the caller said it expected.
+const fakeTodoist = (seed) => {
+  const dates = new Map(Object.entries(seed).map(([id, iso]) => [id, iso === null ? null : D(iso)]));
+  return {
+    dates,
+    setDueDate: async ({ taskId, date, expectedDate }) => {
+      const current = dates.has(taskId) ? dates.get(taskId) : null;
+      if (dayKey(current) !== dayKey(expectedDate ?? null)) return { ok: false, reason: 'collision' };
+      dates.set(taskId, date);
+      return { ok: true };
+    },
+  };
+};
+
+const alwaysOk = () => ({ setDueDate: async () => ({ ok: true }) });
+
+describe('applying an approved repair', () => {
+  test('moves are sent before holds, so a half-finished run leaves dishes dated', async () => {
+    const order = [];
+    await applyRepair({
+      repair: R,
+      writer: { setDueDate: async ({ taskId, date }) => { order.push([taskId, date === null ? 'clear' : 'set']); return { ok: true }; } },
+    });
+    expect(order).toEqual([['tue', 'set'], ['wed', 'set'], ['thu', 'clear']]);
+  });
+
+  test('every write names the date the preview saw, holds included', async () => {
+    const seen = [];
+    await applyRepair({ repair: R, writer: { setDueDate: async (arg) => { seen.push(arg); return { ok: true }; } } });
+    expect(seen.map((s) => dayKey(s.expectedDate))).toEqual(['2026-12-01', '2026-12-02', '2026-12-03']);
+    expect(seen.map((s) => dayKey(s.date))).toEqual(['2026-12-02', '2026-12-03', 'null']);
+  });
+
+  test('a night already moved in Todoist collides instead of being overwritten', async () => {
+    // Someone shifted the Wednesday dinner to Saturday after the preview was drawn.
+    const todoist = fakeTodoist({ tue: '2026-12-01', wed: '2026-12-05', thu: '2026-12-03' });
+    const r = await applyRepair({ repair: R, writer: todoist });
+    expect(r.collisions.map((c) => c.mealId)).toEqual(['wed']);
+    expect(r.applied.map((a) => a.mealId)).toEqual(['tue', 'thu']);
+    expect(dayKey(todoist.dates.get('wed'))).toBe('2026-12-05'); // untouched
+    expect(dayKey(todoist.dates.get('tue'))).toBe('2026-12-02');
+    expect(todoist.dates.get('thu')).toBeNull();
+  });
+
+  test('a partial failure names what landed and what did not, and retries nothing', async () => {
+    let n = 0;
+    const r = await applyRepair({ repair: R, writer: { setDueDate: async () => (++n === 2 ? { ok: false, reason: 'rejected' } : { ok: true }) } });
+    expect(r.applied.map((a) => a.mealId)).toEqual(['tue', 'thu']);
+    expect(r.failed.map((f) => f.mealId)).toEqual(['wed']);
+    expect(r.failed[0].reason).toBe('rejected');
+    expect(r.failed[0].title).toBe('Flatbread Night');
+    expect(n).toBe(3); // no retry
+  });
+
+  test('a disabled writer is reported as blocked, not failed, and stops after the first call', async () => {
+    let n = 0;
+    const r = await applyRepair({ repair: R, writer: { setDueDate: async () => { n++; return { ok: false, reason: 'disabled' }; } } });
+    expect(r.blocked).toBe(true);
+    expect(r.failed).toEqual([]);
+    expect(r.applied).toEqual([]);
+    expect(n).toBe(1);
+  });
+
+  test('a guard that goes off mid-run is a failure of that write, not a blocked run', async () => {
+    let n = 0;
+    const r = await applyRepair({ repair: R, writer: { setDueDate: async () => (++n === 1 ? { ok: true } : { ok: false, reason: 'disabled' }) } });
+    expect(r.blocked).toBe(false);
+    expect(r.applied.map((a) => a.mealId)).toEqual(['tue']);
+    expect(r.failed.map((f) => f.mealId)).toEqual(['wed', 'thu']);
+    expect(n).toBe(3);
+  });
+
+  test('a collision is reported separately from a failure', async () => {
+    const r = await applyRepair({ repair: R, writer: { setDueDate: async () => ({ ok: false, reason: 'collision' }) } });
+    expect(r.collisions.length).toBe(3);
+    expect(r.failed).toEqual([]);
+    expect(r.applied).toEqual([]);
+  });
+
+  test('a repair the engine calls broken is refused, and nothing is written', async () => {
+    let n = 0;
+    const r = await applyRepair({
+      repair: { ...R, ok: false, problems: ['Check failed: "No night has two dinners".'] },
+      writer: { setDueDate: async () => { n++; return { ok: true }; } },
+      publishRevisedPlan: async () => { n++; return { ok: true }; },
+    });
+    expect(n).toBe(0);
+    expect(r.refused).toBe(true);
+    expect(r.blocked).toBe(false);
+    expect(r.applied).toEqual([]);
+    expect(r.failed).toEqual([]);
+    expect(r.collisions).toEqual([]);
+    expect(r.planPublished).toBe(false);
+    expect(r.planReason).toBe('repair-not-ok');
+  });
+
+  test('something that is not a repair at all is refused the same way', async () => {
+    let n = 0;
+    const writer = { setDueDate: async () => { n++; return { ok: true }; } };
+    for (const repair of [undefined, null, 'ok', {}, { ok: 'yes' }]) {
+      const r = await applyRepair({ repair, writer });
+      expect(r.refused).toBe(true);
+      expect(r.planReason).toBe('repair-not-ok');
+    }
+    expect(n).toBe(0);
+  });
+
+  test('an approvable repair with nothing to reschedule writes nothing and is not a refusal', async () => {
+    let n = 0;
+    const r = await applyRepair({ repair: { ok: true, out: null, moves: [], holds: [], checks: [], problems: [] }, writer: { setDueDate: async () => { n++; return { ok: true }; } } });
+    expect(n).toBe(0);
+    expect(r.refused).toBe(false);
+    expect(r.planReason).toBe('nothing-applied');
+  });
+
+  describe('the revised plan', () => {
+    test('is attempted only after the Todoist writes', async () => {
+      const order = [];
+      await applyRepair({
+        repair: R,
+        writer: { setDueDate: async () => { order.push('todoist'); return { ok: true }; } },
+        publishRevisedPlan: async () => { order.push('plan'); return { ok: true }; },
+      });
+      expect(order).toEqual(['todoist', 'todoist', 'todoist', 'plan']);
+    });
+
+    test('with no Worker endpoint it is reported unpublished and the Todoist change stands', async () => {
+      const r = await applyRepair({ repair: R, writer: alwaysOk() });
+      expect(r.applied.length).toBe(3);
+      expect(r.planPublished).toBe(false);
+      expect(r.planReason).toBe('no-endpoint');
+    });
+
+    test('reports what landed, not what was proposed', async () => {
+      let n = 0;
+      let got = null;
+      const r = await applyRepair({
+        repair: R,
+        writer: { setDueDate: async () => (++n === 2 ? { ok: false, reason: 'rejected' } : { ok: true }) },
+        publishRevisedPlan: async (arg) => { got = arg; return { ok: true }; },
+      });
+      expect(got.applied.map((a) => a.mealId)).toEqual(['tue', 'thu']);
+      expect(r.planPublished).toBe(true);
+      expect(r.planReason).toBeNull();
+    });
+
+    test('is not published when a blocked run wrote nothing', async () => {
+      let published = 0;
+      const r = await applyRepair({
+        repair: R,
+        writer: { setDueDate: async () => ({ ok: false, reason: 'disabled' }) },
+        publishRevisedPlan: async () => { published++; return { ok: true }; },
+      });
+      expect(published).toBe(0);
+      expect(r.planPublished).toBe(false);
+      expect(r.planReason).toBe('blocked');
+    });
+
+    test('is not published when nothing landed at all', async () => {
+      let published = 0;
+      const r = await applyRepair({
+        repair: R,
+        writer: { setDueDate: async () => ({ ok: false, reason: 'collision' }) },
+        publishRevisedPlan: async () => { published++; return { ok: true }; },
+      });
+      expect(published).toBe(0);
+      expect(r.planReason).toBe('nothing-applied');
+    });
+
+    test('a failure of the second write leaves the Todoist change reported as it stands', async () => {
+      const r = await applyRepair({ repair: R, writer: alwaysOk(), publishRevisedPlan: async () => ({ ok: false, reason: 'network' }) });
+      expect(r.applied.length).toBe(3);
+      expect(r.planPublished).toBe(false);
+      expect(r.planReason).toBe('network');
+    });
+
+    test('a throw from the second write does not lose the report of what landed', async () => {
+      const r = await applyRepair({ repair: R, writer: alwaysOk(), publishRevisedPlan: async () => { throw new Error('offline'); } });
+      expect(r.applied.length).toBe(3);
+      expect(r.planPublished).toBe(false);
+      expect(r.planReason).toBe('publish-failed');
+    });
+  });
+});

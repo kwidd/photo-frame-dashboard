@@ -11,6 +11,7 @@ import { renderShop } from '../views/shop.js';
 import { renderReplan } from '../views/replan.js';
 import { repairFor } from '../replan/repair.js';
 import { deltaFor } from '../replan/delta.js';
+import { applyRepair } from '../replan/apply.js';
 import { createWriter as defaultCreateWriter } from '../todoist/write.js';
 import '../css/shop.css';
 import '../css/replan.css'; // also defines .visually-hidden, which the preview's screen-reader text needs
@@ -123,7 +124,9 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
           const g = await grocery;
           if (mine !== seq) return;
           noteTonight(w);
-          drawReplan(w, mealId, token, g);
+          // A write survives a route change, so the outcome paints only while this route is still
+          // the one on screen.
+          drawReplan(w, mealId, token, g, () => mine === seq);
         } else paint(w);
       } catch (err) {
         if (mine !== seq) return;
@@ -265,9 +268,60 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     return saved ? { tasks: saved, state: 'stale' } : { tasks: [], state: 'unreadable' };
   }
 
-  // The replan preview: proposes, shows, and applies nothing. Approval and the ordered writes are
-  // wired here later; the writer is built from the injectable factory so the real guard can be tested.
-  function drawReplan(week, id, token, grocery) {
+  // What an approved repair actually did, in place of the proposal it came from: the proposal is no
+  // longer a proposal, and nothing is retried, so a second tap must not re-issue writes. Titles come
+  // from Todoist, so each one is set as text and never as markup.
+  function renderApplied(said, result) {
+    const el = document.createElement('div');
+    el.className = 'replan replan-result';
+    const heading = document.createElement('h1');
+    heading.className = 'replan-said';
+    heading.textContent = said;
+    el.append(heading);
+    const say = (cls, attr, role, text) => {
+      const p = document.createElement('p');
+      p.className = cls;
+      p.setAttribute(attr, '');
+      if (role) p.setAttribute('role', role);
+      p.textContent = text;
+      el.append(p);
+    };
+    const names = (entries) => entries.map((e) => e.title).join(', ');
+    if (result.blocked || result.refused) {
+      // Nothing was attempted, so the screen states only that, and names no failure of the repair.
+      say('banner banner-warn', 'data-nothing-changed', 'status', result.blocked
+        ? 'This app is not allowed to change your Todoist plan, so nothing was changed.'
+        : 'This plan cannot be applied, so nothing was changed.');
+    } else {
+      say('replan-reason', 'data-applied-list', null, result.applied.length
+        ? `Changed in Todoist: ${names(result.applied)}.`
+        : 'Nothing was changed in Todoist.');
+      if (result.collisions.length) {
+        say('banner banner-warn', 'data-collisions', 'status',
+          `Already moved in Todoist since this preview, so left alone: ${names(result.collisions)}.`);
+      }
+      if (result.failed.length) {
+        say('banner banner-error', 'data-failed', 'alert',
+          `Could not be changed: ${names(result.failed)}. Nothing was tried again; check these in Todoist.`);
+      }
+      if (!result.planPublished) {
+        say('banner banner-warn', 'data-plan-unpublished', 'status',
+          'The planner has not been updated, so next week’s plan does not know about this yet. The Todoist change stands.');
+      }
+    }
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.setAttribute('data-back', '');
+    back.textContent = 'Back to the week';
+    back.addEventListener('click', () => { window.location.hash = '#week'; });
+    el.append(back);
+    view.replaceChildren(el);
+  }
+
+  // The replan preview, and the one place in the app where approval turns into writes. The writer is
+  // built from the injectable factory so the real guard is what the route is tested against.
+  // `isCurrent` says whether this route is still the one on screen; a write outlives a route change.
+  function drawReplan(week, id, token, grocery, isCurrent) {
     if (week && week.unavailable) { renderWeek(view, week); return; }
     const days = Array.isArray(week && week.days) ? week.days : [];
     const meals = days.flatMap((d) => d.meals);
@@ -278,31 +332,56 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
     let delta;
     try { delta = deltaFor({ repair, tasks: grocery.tasks, meals: datableMeals(week), queue }); } catch { delta = undefined; }
-    const writer = createWriter({ token }); // held for the approval path; unused until then
-    const title = mealTitle(meal);
-    renderReplan(view, {
-      repair, delta,
-      said: `${title} is not happening`,
-      onApprove: () => { /* applying the repair is not wired yet: nothing is written from this screen */ },
-      onDiscard: () => { window.location.hash = '#week'; },
-    });
-    // renderReplan states only what it is given, so an unread list is said here: an empty groceries
-    // section would read as "nothing to buy" when the list was never looked at.
-    const section = view.querySelector('.replan-groceries');
-    if (section && grocery.state !== 'fresh') {
-      const p = document.createElement('p');
-      p.className = 'banner banner-warn';
-      p.setAttribute('role', 'status');
-      if (grocery.state === 'unreadable') {
-        p.setAttribute('data-grocery-unreadable', '');
-        p.textContent = 'The grocery list could not be read, so this preview does not show what happens to your shopping. Check the Shop tab before applying.';
-        section.replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Groceries' }), p);
-      } else {
-        p.setAttribute('data-grocery-stale', '');
-        p.textContent = 'The grocery list could not be refreshed, so this uses the saved copy, which may be out of date.';
-        section.insertBefore(p, section.children[1] || null);
+    const writer = createWriter({ token });
+    const said = `${mealTitle(meal)} is not happening`;
+    let applying = false;
+
+    const approve = async () => {
+      if (applying) return; // one run per approval: nothing here is retried
+      applying = true;
+      paint(); // the button says "Applying…" while the writes are in flight
+      let result;
+      try {
+        result = await applyRepair({ repair, writer });
+      } catch {
+        // applyRepair is handed an injected writer, so a throw is possible and what landed is then
+        // unknown. Saying so is the only honest outcome; guessing would be worse.
+        applying = false;
+        if (!isCurrent()) return;
+        view.innerHTML = '<p class="banner banner-error" role="alert">Something went wrong applying this plan. Check the dates in Todoist before trying again.</p>';
+        return;
       }
-    }
+      applying = false;
+      if (!isCurrent()) return;
+      renderApplied(said, result);
+    };
+
+    const paint = () => {
+      renderReplan(view, {
+        repair, delta, said, applying,
+        onApprove: approve,
+        onDiscard: () => { window.location.hash = '#week'; },
+      });
+      // renderReplan states only what it is given, so an unread list is said here: an empty groceries
+      // section would read as "nothing to buy" when the list was never looked at.
+      const section = view.querySelector('.replan-groceries');
+      if (section && grocery.state !== 'fresh') {
+        const p = document.createElement('p');
+        p.className = 'banner banner-warn';
+        p.setAttribute('role', 'status');
+        if (grocery.state === 'unreadable') {
+          p.setAttribute('data-grocery-unreadable', '');
+          p.textContent = 'The grocery list could not be read, so this preview does not show what happens to your shopping. Check the Shop tab before applying.';
+          section.replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Groceries' }), p);
+        } else {
+          p.setAttribute('data-grocery-stale', '');
+          p.textContent = 'The grocery list could not be refreshed, so this uses the saved copy, which may be out of date.';
+          section.insertBefore(p, section.children[1] || null);
+        }
+      }
+    };
+
+    paint();
   }
 
   function drawMeal(week, id) {
