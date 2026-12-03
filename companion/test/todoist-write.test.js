@@ -1,11 +1,18 @@
 import { describe, expect, test } from 'vitest';
 import { createWriter } from '../src/todoist/write.js';
 
+// The timezone is pinned ON PURPOSE. The boundary tests below need an instant whose UTC day and
+// local day differ, which cannot happen under TZ=UTC. Do not remove this: it would leave those
+// tests passing vacuously. (Assigned before any Date is used in this file.)
+process.env.TZ = 'America/Los_Angeles';
+
 // Local date from parts, mirroring how the module builds its strings.
 const D = (s) => {
   const [y, m, d] = s.split('-').map(Number);
   return new Date(y, m - 1, d);
 };
+
+const formatLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 describe('createWriter', () => {
   test('with the guard off it sends no request at all', async () => {
@@ -130,6 +137,21 @@ describe('createWriter', () => {
     });
     test('a Z-suffixed datetime on a different local day collides', async () => {
       const { r, methods } = await run({ date: otherDay }, D('2026-12-02'));
+      expect(r).toEqual({ ok: false, reason: 'collision' });
+      expect(methods).toEqual(['GET']);
+    });
+    // 2026-12-03T07:00Z is 23:00 on Dec 2 in Los Angeles (UTC-8): UTC day and local day differ.
+    const lateEvening = '2026-12-03T07:00:00.000Z';
+    test('the pinned timezone really separates the UTC day from the local day', () => {
+      expect(formatLocal(new Date(lateEvening))).toBe('2026-12-02');
+    });
+    test('a Z datetime late on the local day matches that local day across the UTC boundary', async () => {
+      const { r, methods } = await run({ date: lateEvening }, D('2026-12-02'));
+      expect(r).toEqual({ ok: true });
+      expect(methods).toEqual(['GET', 'POST']);
+    });
+    test('a Z datetime whose UTC day equals expectedDate but whose local day does not is a collision', async () => {
+      const { r, methods } = await run({ date: lateEvening }, D('2026-12-03'));
       expect(r).toEqual({ ok: false, reason: 'collision' });
       expect(methods).toEqual(['GET']);
     });
