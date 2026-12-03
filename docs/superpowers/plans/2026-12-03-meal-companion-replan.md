@@ -273,6 +273,12 @@ git commit -m "feat(companion): grocery delta for a proposed repair"
 `enabled` is the capability guard and defaults to **false**; when false, `setDueDate` resolves
 `{ ok: false, reason: 'disabled' }` and issues no request.
 
+`expectedDate` distinguishes three states, and conflating any two of them would disable a safety
+check silently: a `Date` means "the task should currently be on this day", `null` means "the task
+should currently have no due date", and **omitting it** means "do not check". That matters because a
+caller bug producing `null` where a `Date` was intended must surface as a refused write, not as an
+unchecked overwrite of whatever someone else moved.
+
 `expectedDate` is the date the caller believes the task currently has. Todoist has no conditional
 update, so the only way to honour it is to read the task first: `setDueDate` GETs `/tasks/{id}`,
 compares `due.date`'s first ten characters to `expectedDate`, and writes only if they match. A
@@ -298,13 +304,27 @@ test('the guard defaults to off when not given', async () => {
 });
 
 test('it POSTs the task with a local date string and the bearer token', async () => {
-  let seen = null;
-  const w = createWriter({ token: 'tok', enabled: true, fetchImpl: async (url, opt) => { seen = { url, opt }; return { ok: true, status: 200, json: async () => ({}) }; } });
-  await w.setDueDate({ taskId: 'abc', date: D('2026-12-02'), expectedDate: D('2026-12-02') });
-  expect(seen.url).toBe('https://api.todoist.com/api/v1/tasks/abc');
-  expect(seen.opt.method).toBe('POST');
-  expect(seen.opt.headers.Authorization).toBe('Bearer tok');
-  expect(JSON.parse(seen.opt.body)).toEqual({ due_date: '2026-12-02' });
+  // The fake must answer the collision GET with the expected date, or the write is correctly
+  // refused and this test reads the GET instead of the POST.
+  let post = null;
+  const w = createWriter({ token: 'tok', enabled: true, fetchImpl: async (url, opt) => {
+    if (opt && opt.method === 'POST') post = { url, opt };
+    return { ok: true, status: 200, json: async () => ({ id: 'abc', due: { date: '2026-12-02' } }) };
+  } });
+  await w.setDueDate({ taskId: 'abc', date: D('2026-12-03'), expectedDate: D('2026-12-02') });
+  expect(post.url).toBe('https://api.todoist.com/api/v1/tasks/abc');
+  expect(post.opt.headers.Authorization).toBe('Bearer tok');
+  expect(JSON.parse(post.opt.body)).toEqual({ due_date: '2026-12-03' });
+});
+
+test('expectedDate null means "expect no due date", and undefined skips the check', async () => {
+  const dated = async () => ({ ok: true, status: 200, json: async () => ({ id: 'a', due: { date: '2026-12-02' } }) });
+  const w = createWriter({ token: 't', enabled: true, fetchImpl: dated });
+  expect((await w.setDueDate({ taskId: 'a', date: null, expectedDate: null })).reason).toBe('collision');
+  const calls = [];
+  const w2 = createWriter({ token: 't', enabled: true, fetchImpl: async (u, o) => { calls.push((o && o.method) || 'GET'); return { ok: true, status: 200, json: async () => ({}) }; } });
+  await w2.setDueDate({ taskId: 'a', date: null });
+  expect(calls).toEqual(['POST']); // no read, because no expectation was stated
 });
 
 test('clearing a date sends due_string "no date"', async () => {
