@@ -1,0 +1,28 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.45 var(--font-ui); -webkit-text-size-adjust: 100%; }
+h1, h2 { font-family: var(--font-display); margin: 0; }
+.view { padding: var(--gutter) var(--gutter) calc(var(--tap) + 32px); max-width: 640px; margin: 0 auto; }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--card); border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
+.tabs a { flex: 1; min-height: var(--tap); display: flex; align-items: center; justify-content: center; color: var(--ink-2); text-decoration: none; font-weight: 500; }
+.tabs a[aria-current='page'] { color: var(--primary); }
+/* Three kinds of notice, three looks. role="alert" failures and role="status" notices used to share
+   one orange border, so "Could not reach Todoist" and "Showing the saved plan" were indistinguishable
+   at a glance -- which is exactly the distinction this app has to keep. */
+.banner { background: var(--card); border: 1px solid var(--rule); color: var(--ink); border-radius: var(--radius); padding: 10px 12px; }
+.banner-error { border-color: var(--error); border-left-width: 4px; color: var(--error); font-weight: 500; }
+.banner-warn { border-color: var(--deferred); border-left-width: 4px; color: var(--deferred); }
+.banner-info { border-color: var(--rule); color: var(--ink-2); }
+.empty { color: var(--ink-2); }
+.problems { margin-top: 20px; color: var(--ink-2); font-size: 14px; }
+.problems summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
+.problems ul { margin: 0; padding-left: 20px; }
+.week-settings { margin: 28px 0 0; }
+.week-settings a { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--ink-2); }
+.settings { display: grid; gap: 12px; }
+.settings-toggle { display: flex; align-items: center; gap: 12px; min-height: var(--tap); font-weight: 500; }
+.settings-toggle input { width: 24px; height: 24px; flex: none; accent-color: var(--primary); }
+.settings-note { margin: 0; color: var(--ink-2); }
+.setup { display: grid; gap: 12px; }
+.setup input { min-height: var(--tap); font: inherit; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card); }
+.setup-retry { min-height: var(--tap); font: inherit; font-weight: 500; border: 1px solid var(--primary); border-radius: var(--radius); background: var(--card); color: var(--primary); }
+.setup button { min-height: var(--tap); font: inherit; font-weight: 600; border: 0; border-radius: var(--radius); background: var(--primary); color: #fff; }

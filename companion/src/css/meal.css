@@ -1,0 +1,43 @@
+.reading { padding-bottom: 24px; }
+.back { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); min-width: var(--tap); margin-left: -12px; color: var(--primary); }
+.meal-h { font-size: 1.5rem; line-height: 1.2; margin: 0 0 8px; }
+.reading h2 { font-size: 1.1rem; margin: 24px 0 8px; display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+.facts, .makes { margin: 4px 0; color: var(--ink-2); font-family: var(--font-display); }
+.summary { margin: 10px 0; }
+.chain { margin: 4px 0; color: var(--primary); }
+.start { display: block; width: 100%; min-height: var(--tap); margin: 16px 0 0; font: inherit; font-weight: 600; border: 0; border-radius: var(--radius); background: var(--primary); color: var(--on-primary); }
+.gathered { font-family: var(--font-ui); font-size: .85rem; font-weight: 400; color: var(--ink-2); }
+.ings, .steps { list-style: none; margin: 0; padding: 0; }
+.ing { display: flex; width: 100%; align-items: center; gap: 12px; min-height: var(--tap); padding: 8px 12px; margin-bottom: 6px; font: inherit; text-align: left; color: var(--ink); background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); }
+.tick { flex: none; width: 22px; height: 22px; border: 2px solid var(--ink-2); border-radius: 6px; }
+.ing[aria-pressed='true'] { color: var(--ink-2); }
+.ing[aria-pressed='true'] .tick { background: var(--primary); border-color: var(--primary); }
+.ing[aria-pressed='true'] .ing-name { text-decoration: line-through; }
+.ing-name { flex: 1; }
+.ing-qty { color: var(--ink-2); white-space: nowrap; }
+.step { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.step p { margin: 0 0 6px; }
+.step-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; }
+.eater-note { color: var(--eater-note); font-size: .95rem; }
+.variant { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 8px; }
+.variant p { margin: 4px 0 0; }
+.closing { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 14px; }
+.closing p { margin: 4px 0 0; color: var(--ink-2); }
+.raw { white-space: pre-wrap; word-break: break-word; font: inherit; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px 14px; }
+
+/* Cooking step mode: read from arm's length. Body type is never below 22px. */
+.cook { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; gap: 16px; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); overflow-y: auto; background: var(--cook-ground); color: #F4F2F6; font-size: 22px; line-height: 1.4; }
+.cook-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cook-progress { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: .06em; color: var(--cook-primary); }
+.cook-exit { min-height: var(--tap); min-width: var(--tap); padding: 0 16px; font: inherit; font-size: 22px; color: #F4F2F6; background: transparent; border: 2px solid #55525C; border-radius: var(--radius); }
+.cook-text { margin: 0; font-size: 30px; line-height: 1.35; font-weight: 600; }
+.cook-needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cook-need { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; font-size: 22px; background: #26242B; border-left: 4px solid var(--cook-primary); border-radius: 8px; }
+.cook-qty { color: var(--cook-primary); white-space: nowrap; }
+.cook-eater { margin: 0; padding: 12px 14px; font-size: 22px; border: 1px dashed var(--cook-primary); border-radius: 8px; }
+.cook-eater strong { color: var(--cook-primary); }
+.cook-nav { display: flex; gap: 12px; margin-top: auto; }
+.cook-btn { flex: 1; min-height: 72px; font: inherit; font-size: 24px; font-weight: 600; color: #F4F2F6; background: #26242B; border: 2px solid #55525C; border-radius: var(--radius); }
+.cook-btn.cook-primary { flex: 2; color: var(--cook-ground); background: var(--cook-primary); border-color: var(--cook-primary); }
+.cook-btn:disabled { opacity: .35; }
+.not-happening { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--primary); }

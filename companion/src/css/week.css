@@ -1,0 +1,10 @@
+.day { margin: 20px 0; }
+.day h2 { font-size: 1.1rem; display: flex; gap: 8px; align-items: baseline; }
+.day-date { font-family: var(--font-ui); font-size: .85rem; font-weight: 400; color: var(--ink-2); }
+.day-empty { color: var(--ink-2); margin: 6px 0 0; }
+.meals { list-style: none; margin: 8px 0 0; padding: 0; }
+.meal { background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); margin-bottom: 8px; }
+.meal a { display: flex; justify-content: space-between; gap: 12px; align-items: center; min-height: var(--tap); padding: 10px 14px; color: var(--ink); text-decoration: none; }
+.meal-title { font-weight: 600; }
+.meal-time { font-family: var(--font-display); color: var(--ink-2); white-space: nowrap; }
+.chain { margin: 0; padding: 0 14px 10px; color: var(--primary); font-size: .9rem; }
