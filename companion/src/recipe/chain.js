@@ -16,7 +16,8 @@ function matches(target, title) {
 }
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-const DAY_REF = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|tonight|tomorrow)\b/gi;
+const DAY_WORDS = 'sunday|monday|tuesday|wednesday|thursday|friday|saturday|tonight|tomorrow';
+const DAY_REF = new RegExp(`\\b(${DAY_WORDS})\\b`, 'gi');
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 // Day references in a chain line, in reading order, each as a calendar-day key relative to `from`.
@@ -93,6 +94,34 @@ function nearest(meals, from, target, dir) {
   return nearestBy(meals, from, dir, (m) => matches(target, m.title)) || byOverlap(meals, from, target, dir);
 }
 
+// A yield statement -- "2 dinners plus two small servings" -- says how much a recipe makes. It
+// names no night and no dish, so there is no later night it could have been pointing at: nothing
+// was left unfollowed, and reporting it as a dangling link is noise. Measured against the real
+// recipe library, lines of exactly this shape were the ENTIRE content of the preview's
+// "could not follow" panel, on the one panel whose job is to flag a real gap.
+//
+// Told apart structurally, and from the counting words any recipe uses for a helping -- never from
+// a vocabulary of eaters: every clause of the line has to be a counted helping, and the line has to
+// name no night but the dish's own. A clause this does not recognise, a dish name among the
+// clauses, or any other night named, and the line is still reported. So the failure direction is to
+// speak up, which is the direction this panel exists for.
+const DAY_STRIP = new RegExp(`\\b(?:${DAY_WORDS})\\b`, 'gi');
+const CLAUSE = /[+,;]|\b(?:and|plus)\b/;
+const COUNT = '(?:\\d+(?:[.,]\\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half)';
+const HELPING = '(?:dinner|lunch|breakfast|meal|portion|serving|helping)s?';
+// A count, up to two words of qualifier, then the helping and nothing else.
+const COUNTED_HELPING = new RegExp(`^${COUNT}(?:\\s+[a-z-]+){0,2}\\s+${HELPING}$`);
+
+const countedHelping = (clause) => {
+  const t = clause.replace(DAY_STRIP, ' ').replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t === '' || COUNTED_HELPING.test(t);
+};
+
+// `from` is the dish the line is on: a day word that resolves to its own night names no other night.
+const namesNoNight = (text, from) => dayRefs(text, from).every((ref) => onRef(from, ref));
+
+const isYieldStatement = (text, from) => namesNoNight(text, from) && norm(text).split(CLAUSE).every(countedHelping);
+
 function dayName(meal) {
   try { return WEEKDAY.format(meal.date); } catch { return ''; }
 }
@@ -137,6 +166,9 @@ export function chainEdges(meals) {
 // naming each other -- what the real recipes do -- produce a single edge between them, and counting
 // edges by kind would report the second line as unfollowed when it resolved perfectly.
 //
+// A yield statement is NOT one of these: see isYieldStatement above. A line that names no night and
+// no dish never pointed anywhere, so there is nothing it failed to follow.
+//
 // Each entry is { mealId, title, kind: 'cooks-double' | 'remix', line }, where `line` is the recipe
 // text itself, so a preview can quote what it could not place. Never throws.
 export function unresolvedChainLines(meals) {
@@ -145,10 +177,10 @@ export function unresolvedChainLines(meals) {
   for (const m of list) {
     const r = m.recipe;
     if (!r || typeof r !== 'object') continue;
-    if (typeof r.makes === 'string' && !nearest(list, m, r.makes, 1)) {
+    if (typeof r.makes === 'string' && !nearest(list, m, r.makes, 1) && !isYieldStatement(r.makes, m)) {
       out.push({ mealId: m.id, title: m.title, kind: 'cooks-double', line: r.makes });
     }
-    if (typeof r.usesLeftoversFrom === 'string' && !nearest(list, m, r.usesLeftoversFrom, -1)) {
+    if (typeof r.usesLeftoversFrom === 'string' && !nearest(list, m, r.usesLeftoversFrom, -1) && !isYieldStatement(r.usesLeftoversFrom, m)) {
       out.push({ mealId: m.id, title: m.title, kind: 'remix', line: r.usesLeftoversFrom });
     }
   }

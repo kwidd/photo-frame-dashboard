@@ -225,6 +225,40 @@ describe('unresolvedChainLines', () => {
     expect(unresolvedChainLines(pair)).toEqual([]);
   });
 
+  // Measured against the real recipe library, two of its six dinners carry a Makes line that is
+  // nothing but a yield statement -- how many helpings the recipe makes -- and both were reported
+  // here as unfollowed links. A line that names no night and no dish has no later night it could
+  // have pointed at, so it is not a dangling link; on the one panel whose job is to flag a real gap
+  // it was the panel's entire content, which is how an owner learns to skip it.
+  test('a Makes line that only says how much it yields is not an unfollowed link', () => {
+    const yielded = [
+      meal('y1', 'Plain rice', '2026-12-01T12:00:00', recipe({ makes: '2 dinners + one small serving' })),
+      meal('y2', 'Tuna salad', '2026-12-02T12:00:00', recipe()),
+    ];
+    expect(unresolvedChainLines(yielded)).toEqual([]);
+  });
+
+  // "tonight" is the dish's own night, which nearest() already treats as naming no target.
+  test("a yield statement whose only day word is the dish's own night is still a yield statement", () => {
+    const yielded = [
+      meal('y3', 'Plain rice', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight plus two small servings' })),
+      meal('y4', 'Tuna salad', '2026-12-02T12:00:00', recipe()),
+    ];
+    expect(unresolvedChainLines(yielded)).toEqual([]);
+  });
+
+  // The other half: a yield clause must not buy silence for the rest of the line. A named night
+  // with no dinner on it, and a named dish that is not in the week, are both genuinely dangling.
+  test('a named night with no dinner is still reported, next to yield clauses', () => {
+    const meals = [meal('z1', 'Plain rice', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight + extra for Saturday\u2019s pie + two small servings' }))];
+    expect(unresolvedChainLines(meals).map((u) => u.mealId)).toEqual(['z1']);
+  });
+
+  test('a named dish that is not in the week is still reported, next to yield clauses', () => {
+    const meals = [meal('z2', 'Plain rice', '2026-12-01T12:00:00', recipe({ makes: '2 dinners + beef goulash pasties' }))];
+    expect(unresolvedChainLines(meals).map((u) => u.mealId)).toEqual(['z2']);
+  });
+
   test('a meal with no recipe, or no chain line, is not reported', () => {
     expect(unresolvedChainLines([MEALS[1], MEALS[3]])).toEqual([]);
   });
