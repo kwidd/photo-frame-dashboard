@@ -171,6 +171,9 @@ describe('renderReplan', () => {
       expect(el.querySelector('[data-checks]').textContent).not.toMatch(/Nobody eats the same thing/);
       expect(el.querySelector('[data-checks-unverified]').textContent).toMatch(/Nobody eats the same thing/);
       expect(el.querySelector('[data-checks-unverified]').textContent).not.toMatch(/No night has two dinners/);
+      // A tick is this app saying so, so an unverified check does not get one.
+      expect(el.querySelector('[data-checks]').textContent).toContain('\u2713');
+      expect(el.querySelector('[data-checks-unverified]').textContent).not.toContain('\u2713');
     });
 
     test('a repair that claims its own checks were verified is not believed', () => {
@@ -178,6 +181,11 @@ describe('renderReplan', () => {
       renderReplan(el, { repair: { ...R, checks: [{ label: 'Allergen pacing holds', passed: true, verified: 'yes' }] }, delta: DELTA, said: 'x' });
       expect(el.querySelector('[data-checks]')).toBeNull();
       expect(el.querySelector('[data-checks-unverified]').textContent).toMatch(/Allergen pacing holds/);
+    });
+
+    test('an unverified check that failed still shows as failed', () => {
+      renderReplan(el, { repair: { ...R, ok: false, problems: ['p'], checks: [{ label: 'Allergen pacing holds', passed: false }] }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('[data-checks-unverified]').textContent).toMatch(/failed/);
     });
 
     test('an unverified check is escaped like everything else from Todoist', () => {

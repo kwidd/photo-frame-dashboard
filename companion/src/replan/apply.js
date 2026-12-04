@@ -81,8 +81,7 @@ export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpo
     // write.js skips its collision check entirely when `expectedDate` is undefined, so an entry
     // without a usable `from` would overwrite whatever Todoist now holds. Refuse it here instead,
     // and fail closed on null too — a repair that means "expect no date" should say so loudly
-    // rather than quietly write unguarded. `mealId` needs no check: write.js already rejects an
-    // empty or non-string taskId before it issues any request.
+    // rather than quietly write unguarded.
     if (!dated(w.entry.from)) { failed.push({ ...outcome(w), reason: 'bad-entry' }); continue; }
     // The date this write would SET, which `from` says nothing about. write.js reads date === null
     // as "clear this task's date", so a move carrying `to: null` would take a dish's night away --

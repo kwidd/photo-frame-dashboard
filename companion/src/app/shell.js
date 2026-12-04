@@ -374,7 +374,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     let delta;
     try { delta = deltaFor({ repair, tasks: grocery.tasks, meals: datableMeals(week), queue }); } catch { delta = undefined; }
     // Chain lines the resolver could not place. Computed from the week rather than taken from the
-    // repair, so it is said whoever proposed the repair: a line that resolves to nothing yields no
+    // repair, so it is said no matter who proposed the repair: a line that resolves to nothing yields no
     // edge, so no repair can follow it, and a preview that said nothing would imply the chain was
     // fully understood -- the spec's named anti-goal.
     let unresolved;
