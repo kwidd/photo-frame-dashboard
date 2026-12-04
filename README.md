@@ -181,6 +181,7 @@ trusting it, and remember that a past approval is not permission for a new write
 - Replacing Android: [android-replacement.md](docs/android-replacement.md),
   [android14-dsu.md](docs/android14-dsu.md) (Android 14 GSI trial through DSU)
 - [external-networking.md](docs/external-networking.md)
+- [Backlog](docs/backlog.md): known work that is deliberately not urgent
 
 ## Privacy
 
