@@ -30,7 +30,13 @@ const client = { listProjects: async () => [{ id: 'p1', name: 'Meals' }], listTa
 // `fetchImpl` is handed to the real createWriter, so the guard, the collision read and the request
 // bodies are all the shipped ones. `writesEnabled` seeds the cache as a previous visit would have
 // left it -- including, deliberately, with values that are not booleans.
-function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl, storageFails = false } = {}) {
+// The default `fetchImpl` is the belt on this project's hard constraint that no test reaches the
+// real Todoist API. Three tests here approve with the guard off and supply none of their own; today
+// the guard stops the run before any transport is touched, but if it ever did not, this fails the
+// test loudly instead of letting `globalThis.fetch` carry a write to a live household account.
+const NO_FETCH = () => { throw new Error('a test must never reach fetch'); };
+
+function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl = NO_FETCH, storageFails = false } = {}) {
   // In the document, not detached: jsdom fires a checkbox's `change` event only for a connected
   // input, and `change` is what the real screen listens for (a keyboard toggle fires it too).
   const root = document.createElement('div');
@@ -196,6 +202,30 @@ describe('the write capability switch', () => {
     expect(calls).toEqual([]);
     expect(s.root.querySelector('[data-nothing-changed]').textContent).toMatch(/not allowed to change/i);
     expect(s.root.querySelector('[data-applied-list]')).toBeNull();
+  });
+
+  // The mirror of the test above, and the other half of making the tap the only moment that
+  // decides: the preview is painted with the capability off, the owner turns it on, and only then
+  // is Approve tapped. The permission exists when it is spent, so the run must happen -- and the
+  // screen must not tell them to go and turn on a toggle they have just turned on.
+  test('a capability granted behind a painted preview is honoured by it', async () => {
+    const current = { tue: '2026-12-01', wed: '2026-12-02' };
+    const posts = [];
+    const fetchImpl = async (url, init) => {
+      const id = String(url).split('/tasks/')[1];
+      if (init.method === 'GET') return { ok: true, status: 200, json: async () => ({ id, due: { date: current[id] } }), text: async () => '' };
+      posts.push({ id, body: JSON.parse(init.body) });
+      return { ok: true, status: 200, text: async () => '' };
+    };
+    const s = setup({ client, fetchImpl }); // nothing stored when the preview is drawn
+    await s.shell.go('replan/tue');
+    s.cache.store[WRITES_KEY] = true; // ticked in the other view, after this screen was drawn
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(posts.map((p) => p.id)).toEqual(['tue', 'wed']);
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night/);
+    expect(s.root.querySelector('[data-nothing-changed]')).toBeNull();
+    expect(s.root.textContent).not.toMatch(/not allowed to change/i);
   });
 
   test('a refused write does not turn the toggle back off', async () => {

@@ -13,6 +13,11 @@ import { TodoistError, TodoistAuthError } from './client.js';
 
 const BASE = 'https://api.todoist.com/api/v1';
 
+// The capability guard's refusal. Exported because the apply engine branches on this reason to tell
+// a blocked run from a failed one, and must mean this exact string rather than a second copy of it.
+// The shell needs no copy at all: it refuses by building a writer with `enabled: false`.
+export const DISABLED = 'disabled';
+
 // Local calendar date as YYYY-MM-DD. Never toISOString: it converts to UTC and shifts the day
 // in a negative-offset zone.
 function formatLocalDate(date) {
@@ -79,7 +84,7 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
 
   // expectedDate: undefined skips the check; a Date expects that due date; null expects no due date.
   async function setDueDate({ taskId, date, expectedDate } = {}) {
-    if (enabled !== true) return { ok: false, reason: 'disabled' };
+    if (enabled !== true) return { ok: false, reason: DISABLED };
     // Fail closed before any request: an empty id would hit /tasks/ (the create endpoint), and a
     // missing token would only produce a pointless 401.
     if (typeof taskId !== 'string' || taskId === '') return { ok: false, reason: 'rejected' };

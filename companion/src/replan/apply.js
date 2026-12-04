@@ -12,6 +12,10 @@
 // already (held when nothing depends on it, or when its slide would land past the last day of the
 // week), and `out` is only the statement that the night is now empty.
 
+// The only thing taken from the writer's module is the name of its refusal, so that "the guard is
+// off" is spelled the same in both places. Still no HTTP of any kind known here.
+import { DISABLED } from '../todoist/write.js';
+
 // The Worker endpoint for the revised plan does not exist yet. That is the spec's own defined state,
 // not a silent gap: the Todoist change stands and the app says the planner has not been told.
 const noEndpoint = async () => ({ ok: false, reason: 'no-endpoint' });
@@ -71,7 +75,7 @@ export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpo
     }
     if (r && r.ok === true) applied.push(outcome(w));
     else if (r && r.reason === 'collision') collisions.push(outcome(w));
-    else if (r && r.reason === 'disabled' && attempted === 1) {
+    else if (r && r.reason === DISABLED && attempted === 1) {
       // The capability guard is off, so write.js made no request at all. That is not a failure of
       // the repair and must not be reported as one. Stop rather than issuing writes that cannot
       // happen. Counted in writes actually issued, so an entry refused above does not consume this.

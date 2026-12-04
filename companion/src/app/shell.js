@@ -24,9 +24,6 @@ export const GROCERY_CACHE_KEY = 'grocery';
 // The write capability. Absent means off, and only an exact `true` means on: see writesEnabled().
 export const WRITES_KEY = 'writes-enabled';
 const TABS = [['week', 'Week'], ['cook', 'Cook'], ['shop', 'Shop']];
-// Stands in for the writer when the capability was taken back after a consent screen was painted.
-// Its one answer is write.js's own refusal, so nothing downstream needs a second notion of blocked.
-const REVOKED = { setDueDate: async () => ({ ok: false, reason: 'disabled' }) };
 
 // Every meal the grocery list may date an item against: the seven days on screen, plus the meals
 // loadWeek returns in `upcoming` for the fortnight after them. The week view deliberately shows
@@ -323,11 +320,11 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
     let delta;
     try { delta = deltaFor({ repair, tasks: grocery.tasks, meals: datableMeals(week), queue }); } catch { delta = undefined; }
-    // The capability, read when the consent screen is built: this is the one place the stored
-    // setting becomes the writer's `enabled`, and with it off setDueDate makes no request of any
-    // kind. Nothing here can turn it on. It is read again at the tap, below, because this screen
-    // can outlive the permission it was painted with.
-    const writer = createWriter({ token, enabled: writesEnabled() });
+    // The capability becomes the writer's `enabled` here and nowhere else, so with it off setDueDate
+    // makes no request of any kind. Nothing on this screen can turn it on. It is read again at the
+    // tap, below, because the screen can outlive the answer it was painted with.
+    const enabledAtPaint = writesEnabled();
+    const writer = createWriter({ token, enabled: enabledAtPaint });
     const said = `${mealTitle(meal)} is not happening`;
     let applying = false;
 
@@ -337,12 +334,17 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       paintPreview(); // the button says "Applying…" while the writes are in flight
       let result;
       try {
-        // Re-read, rather than trusting the writer built when this screen was painted: in a second
-        // tab, or a tab left open, the owner can take the capability back after the preview is drawn
-        // and before Approve is tapped. A permission that no longer exists must not be spendable by
-        // a screen that predates its withdrawal, so the run is handed a writer that refuses exactly
-        // as write.js does and falls through to the same blocked outcome.
-        result = await applyRepair({ repair, writer: writesEnabled() ? writer : REVOKED });
+        // The tap is what decides, not the paint: in a second view, or a tab left open, the owner
+        // can take the capability back -- or grant it -- after this preview was drawn. So the stored
+        // answer is read again here and the writer rebuilt when it has changed, which lets this
+        // moment grant as well as block. A permission that no longer exists cannot be spent by a
+        // screen that predates its withdrawal, and one granted since is not refused by a screen
+        // that predates the grant, which would have sent the owner to turn on a toggle already on.
+        // Either way the verdict is write.js's own: a writer built with `enabled: false` refuses
+        // before any request, which is the blocked outcome the result screen already states.
+        const enabledNow = writesEnabled();
+        const permitted = enabledNow === enabledAtPaint ? writer : createWriter({ token, enabled: enabledNow });
+        result = await applyRepair({ repair, writer: permitted });
       } catch {
         // The last resort. applyRepair gives every entry a verdict, a writer that throws included,
         // so this is reached only by a repair whose entries it cannot even describe — possible
