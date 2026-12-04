@@ -31,3 +31,5 @@
 .replan-approve:disabled, .replan-discard:disabled { opacity: .6; }
 .replan-discard { color: var(--ink); background: var(--card); border-color: var(--rule); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.replan-checks-claimed { border-style: dashed; }
+.replan-checks-claimed h2 { color: var(--ink-2); }

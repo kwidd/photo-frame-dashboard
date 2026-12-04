@@ -357,6 +357,16 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     let repair;
     try { repair = proposeRepair({ meals, changedId: id, today: today || new Date() }); } catch { repair = null; }
     if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
+    // Provenance for the checks panel, decided by WHICH FUNCTION was called and never read off the
+    // repair: only the in-process engine re-derives each guarantee from its own computed result, so
+    // only its checks may be shown as machine-verified. A repair arriving through the seam -- the
+    // Worker's cloud repair, over the network -- is making a claim about itself, and the spec is
+    // explicit that the preview must not imply those were checked. Any `verified` the repair set
+    // itself is overwritten here.
+    const verified = proposeRepair === repairFor;
+    if (Array.isArray(repair.checks)) {
+      repair = { ...repair, checks: repair.checks.map((c) => (c && typeof c === 'object' ? { ...c, verified } : c)) };
+    }
     let delta;
     try { delta = deltaFor({ repair, tasks: grocery.tasks, meals: datableMeals(week), queue }); } catch { delta = undefined; }
     // The capability becomes the writer's `enabled` here and nowhere else, so with it off setDueDate

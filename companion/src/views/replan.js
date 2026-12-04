@@ -46,9 +46,22 @@ export function renderReplan(container, opts) {
     ? `<p class="replan-out" data-out>${esc(when(out.date))} will have no dinner${out.wasTitle ? ` (${esc(out.wasTitle)} is no longer on it)` : ''}. Nothing is added in its place.</p>`
     : '';
 
-  const checksPanel = checks.length
-    ? `<section class="replan-checks" data-checks><h2>Checked by the app</h2><ul>${checks.map((c) => `<li data-passed="${c.passed === true}"><span aria-hidden="true">${c.passed === true ? '✓' : '✗'}</span> ${esc(c.label)}${c.passed === true ? '' : ' <strong>(failed)</strong>'}</li>`).join('')}</ul></section>`
-    : '';
+  // Two sections, because "Checked by the app" is a claim about where a check came from and not
+  // every check has. `verified` is stamped by the caller from which function produced the repair --
+  // the in-process engine re-derives each guarantee from the computed result, a repair arriving
+  // through the proposeRepair seam does not -- and is never read off the repair's own data, so a
+  // repair cannot assert its own verification. The spec: the preview "states plainly which rules
+  // were machine-verified and which are the model's judgment; it must not imply the latter were
+  // checked."
+  const rows = (items) => `<ul>${items.map((c) => `<li data-passed="${c.passed === true}"><span aria-hidden="true">${c.passed === true ? '✓' : '✗'}</span> ${esc(c.label)}${c.passed === true ? '' : ' <strong>(failed)</strong>'}</li>`).join('')}</ul>`;
+  const verified = checks.filter((c) => c.verified === true);
+  const claimed = checks.filter((c) => c.verified !== true);
+  const checksPanel = (verified.length
+    ? `<section class="replan-checks" data-checks><h2>Checked by the app</h2>${rows(verified)}</section>`
+    : '')
+    + (claimed.length
+      ? `<section class="replan-checks replan-checks-claimed" data-checks-unverified><h2>Not checked by the app</h2><p class="replan-note">These came with the plan. The app did not work them out itself, so it cannot say they hold.</p>${rows(claimed)}</section>`
+      : '');
   const problemBox = problems.length
     ? `<div class="banner banner-error replan-problems" data-problems role="alert"><p>This cannot be applied.</p><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`
     : (ok ? '' : '<div class="banner banner-error replan-problems" data-problems role="alert"><p>This cannot be applied.</p></div>');

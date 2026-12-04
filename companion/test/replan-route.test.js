@@ -286,6 +286,36 @@ describe('replan route', () => {
   // The README claims "the only task ids it is ever handed are this week's dinners, so nothing in
   // the `Grocery List` project is written to by any path". proposeRepair is a seam, so that is only
   // true if the shell enforces it rather than trusting whatever came back through the seam.
+  // Provenance is decided by which function the shell called, not by a field on the data, so a
+  // repair arriving through the seam cannot assert its own verification.
+  describe('which checks are shown as machine-verified', () => {
+    test('the in-process engine’s checks are, because it re-derives them', async () => {
+      const s = setup();
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-checks]').textContent).toMatch(/Checked by the app/);
+      expect(s.root.querySelector('[data-checks]').textContent).toMatch(/No night has two dinners/);
+      expect(s.root.querySelector('[data-checks-unverified]')).toBeNull();
+    });
+
+    test('a seam-supplied repair’s checks are not, even when it says they were', async () => {
+      const s = setup({
+        proposeRepair: () => ({
+          ok: true,
+          out: null,
+          moves: [],
+          holds: [],
+          checks: [{ label: 'Allergen pacing holds', passed: true, verified: true }],
+          problems: [],
+        }),
+      });
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-checks]')).toBeNull();
+      const panel = s.root.querySelector('[data-checks-unverified]');
+      expect(panel.textContent).toMatch(/Allergen pacing holds/);
+      expect(panel.textContent).toMatch(/not checked by the app/i);
+    });
+  });
+
   test('a repair naming an id that is not a dinner of this week writes nothing', async () => {
     const calls = [];
     const s = setup({

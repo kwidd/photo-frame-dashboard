@@ -15,7 +15,10 @@ const R = {
     { mealId: 'b', title: 'Tikka leftovers bowl', from: D('2026-12-02'), to: D('2026-12-03') },
   ],
   holds: [{ mealId: 'h', title: 'Soup night', from: D('2026-12-03'), reason: 'Displaced by Tikka leftovers bowl moving to Thursday.' }],
-  checks: [{ label: 'No night has two dinners', passed: true }],
+  // `verified` is the provenance: the app re-derived this check itself. Only the in-process
+  // engine's checks carry it (the shell stamps it; see test/replan-route.test.js), and only those
+  // may be shown under "Checked by the app".
+  checks: [{ label: 'No night has two dinners', passed: true, verified: true }],
   problems: [],
 };
 const DELTA = {
@@ -59,7 +62,7 @@ describe('renderReplan', () => {
   });
 
   test('a failed check is shown as failed', () => {
-    renderReplan(el, { repair: { ...R, ok: false, checks: [{ label: 'No night has two dinners', passed: false }], problems: ['p'] }, delta: DELTA, said: 'x' });
+    renderReplan(el, { repair: { ...R, ok: false, checks: [{ label: 'No night has two dinners', passed: false, verified: true }], problems: ['p'] }, delta: DELTA, said: 'x' });
     expect(el.querySelector('[data-checks]').textContent).toMatch(/failed/);
   });
 
@@ -133,6 +136,57 @@ describe('renderReplan', () => {
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
 
+  // The spec: the preview "states plainly which rules were machine-verified and which are the
+  // model's judgment; it must not imply the latter were checked." "Checked by the app" was printed
+  // over whatever checks the repair carried, and proposeRepair is a seam a Worker-supplied repair
+  // arrives through.
+  describe('where a check came from', () => {
+    const unchecked = [{ label: 'Nobody eats the same thing twice this week', passed: true }];
+
+    test('a check the app did not re-derive is not printed under "Checked by the app"', () => {
+      renderReplan(el, { repair: { ...R, checks: unchecked }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('[data-checks]')).toBeNull();
+      const panel = el.querySelector('[data-checks-unverified]');
+      expect(panel.textContent).toMatch(/Nobody eats the same thing twice/);
+      // Not merely absent from the verified panel: its own heading has to deny the claim.
+      expect(panel.querySelector('h2').textContent).toBe('Not checked by the app');
+    });
+
+    test('and its section says the app did not check it', () => {
+      renderReplan(el, { repair: { ...R, checks: unchecked }, delta: DELTA, said: 'x' });
+      const panel = el.querySelector('[data-checks-unverified]').textContent;
+      expect(panel).toMatch(/not checked by the app/i);
+      expect(panel).toMatch(/cannot say/i);
+    });
+
+    test('a verified check keeps its own section, in the words the plan fixed', () => {
+      renderReplan(el, { repair: R, delta: DELTA, said: 'x' });
+      expect(el.querySelector('[data-checks]').textContent).toMatch(/Checked by the app/);
+      expect(el.querySelector('[data-checks-unverified]')).toBeNull();
+    });
+
+    test('a mixed set is split, and neither section claims the other\u2019s rules', () => {
+      renderReplan(el, { repair: { ...R, checks: [...R.checks, ...unchecked] }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('[data-checks]').textContent).toMatch(/No night has two dinners/);
+      expect(el.querySelector('[data-checks]').textContent).not.toMatch(/Nobody eats the same thing/);
+      expect(el.querySelector('[data-checks-unverified]').textContent).toMatch(/Nobody eats the same thing/);
+      expect(el.querySelector('[data-checks-unverified]').textContent).not.toMatch(/No night has two dinners/);
+    });
+
+    test('a repair that claims its own checks were verified is not believed', () => {
+      // `verified` is stamped by the shell from which function it called, never read from the data.
+      renderReplan(el, { repair: { ...R, checks: [{ label: 'Allergen pacing holds', passed: true, verified: 'yes' }] }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('[data-checks]')).toBeNull();
+      expect(el.querySelector('[data-checks-unverified]').textContent).toMatch(/Allergen pacing holds/);
+    });
+
+    test('an unverified check is escaped like everything else from Todoist', () => {
+      renderReplan(el, { repair: { ...R, checks: [{ label: '<img src=x onerror=alert(1)>', passed: true }] }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('img')).toBeNull();
+      expect(el.querySelector('[data-checks-unverified]').textContent).toMatch(/<img src=x/);
+    });
+  });
+
   test('the controls call their handlers', () => {
     const onApprove = vi.fn(); const onDiscard = vi.fn();
     renderReplan(el, { repair: R, delta: DELTA, said: 'x', onApprove, onDiscard });
@@ -151,7 +205,7 @@ describe('renderReplan', () => {
   });
 
   test('a repair that cannot be applied renders no outcome at all, only why and the way off', () => {
-    const repair = { ...R, ok: false, problems: ['Check failed: ordering'], checks: [{ label: 'No night has two dinners', passed: false }] };
+    const repair = { ...R, ok: false, problems: ['Check failed: ordering'], checks: [{ label: 'No night has two dinners', passed: false, verified: true }] };
     renderReplan(el, { repair, delta: DELTA, said: 'Tuesday, off' });
     const text = el.textContent;
     for (const outcome of [/loses its night/i, /no longer needed/i, /no longer on it/i, /no dates would change/i, /no dinner/i, /depend/i, /Already bought/i, /later week/i, /Still to buy/i,
