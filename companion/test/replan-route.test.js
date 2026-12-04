@@ -200,6 +200,89 @@ describe('replan route', () => {
     expect(s.root.querySelector('[data-applied-list]')).toBeNull();
   });
 
+  // main.js re-runs go(location.hash) on every visibilitychange, and the outcome paints without
+  // changing the hash, which stays #replan/<id>. So one app switch used to rebuild the preview --
+  // losing the failed notice, losing the "planner has not been told" notice, and putting a live
+  // Approve back on screen for a repair that had already been applied. The README's own
+  // first-real-write procedure instructs that switch at step 2 ("Confirm it in the Todoist app").
+  describe('the outcome of a run', () => {
+    test('survives a foreground return, with no live Approve', async () => {
+      let n = 0;
+      const s = setup({ createWriter: () => ({ setDueDate: async () => (++n === 2 ? { ok: false, reason: 'rejected' } : { ok: true }) }) });
+      await s.shell.go('replan/tue');
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      await s.shell.go('replan/tue'); // what a visibilitychange does
+      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray/);
+      expect(s.root.querySelector('[data-failed]').textContent).toMatch(/Flatbread Night/);
+      expect(s.root.querySelector('[data-plan-unpublished]')).not.toBeNull();
+      expect(s.root.querySelector('[data-approve]')).toBeNull();
+    });
+
+    test('is not re-applied by the repaint, so no second set of writes is issued', async () => {
+      const calls = [];
+      const s = setup({ createWriter: () => ({ setDueDate: async (a) => { calls.push(a.taskId); return { ok: true }; } }) });
+      await s.shell.go('replan/tue');
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      await s.shell.go('replan/tue');
+      await tick();
+      expect(calls).toEqual(['tue', 'wed']);
+    });
+
+    test('is deferred rather than destroyed when the route changed under it', async () => {
+      let release;
+      const gate = new Promise((r) => { release = r; });
+      const s = setup({ createWriter: () => ({ setDueDate: async () => { await gate; return { ok: true }; } }) });
+      await s.shell.go('replan/tue');
+      s.root.querySelector('[data-approve]').click();
+      await s.shell.go('week');
+      release();
+      await tick();
+      expect(s.root.querySelector('[data-applied-list]')).toBeNull(); // not painted over the week
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray/);
+    });
+
+    test('belongs to the meal it was run for, and no other', async () => {
+      const s = setup({ createWriter: () => ({ setDueDate: async () => ({ ok: true }) }) });
+      await s.shell.go('replan/tue');
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      await s.shell.go('replan/wed');
+      expect(s.root.querySelector('[data-applied-list]')).toBeNull();
+      expect(s.root.querySelector('[data-approve]')).not.toBeNull();
+    });
+
+    test('is cleared by the way back, so the screen can be used again', async () => {
+      const s = setup({ createWriter: () => ({ setDueDate: async () => ({ ok: true }) }) });
+      await s.shell.go('replan/tue');
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      s.root.querySelector('[data-back]').click();
+      expect(window.location.hash).toBe('#week');
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-approve]')).not.toBeNull();
+      expect(s.root.querySelector('[data-applied-list]')).toBeNull();
+    });
+
+    test('a run that could not even be described keeps saying so, and offers a way off', async () => {
+      const s = setup({
+        proposeRepair: () => ({ ok: true, out: null, moves: [null], holds: [], checks: [], problems: [] }),
+        createWriter: () => ({ setDueDate: async () => ({ ok: true }) }),
+      });
+      await s.shell.go('replan/tue');
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      await s.shell.go('replan/tue');
+      expect(s.root.textContent).toMatch(/went wrong applying/i);
+      expect(s.root.querySelector('[data-approve]')).toBeNull();
+      s.root.querySelector('[data-back]').click();
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-approve]')).not.toBeNull();
+    });
+  });
+
   test('a write still in flight when the route changes cannot paint over the new screen', async () => {
     let release;
     const gate = new Promise((r) => { release = r; });

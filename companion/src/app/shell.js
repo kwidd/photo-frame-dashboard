@@ -51,6 +51,14 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   // then fresh) keeps the cook where they were.
   const cooking = new Map();
   const shopState = {}; // refused-write notice, kept across shop redraws for this mount
+  // The outcome of an applied repair, for this mount only, keyed by meal id: view state, never
+  // cached or queued. It is kept because the outcome paints without changing the hash, which stays
+  // `#replan/<id>`, and main.js re-runs go(location.hash) on every visibilitychange. Without this,
+  // one app switch rebuilt the preview -- losing the notice saying which nights failed and the
+  // notice saying the planner was not told, the two messages that exist precisely because nothing
+  // is retried and the planner is blind, and putting a live Approve back on screen for a repair
+  // already applied. The README's own first-real-write procedure instructs that switch at step 2.
+  const outcomes = new Map();
   let shopStore = 'all'; // the store filter, view state for this mount only
   let rejectedToken = null; // the token Todoist refused; do not refetch with it until it changes
   let cookHref = '#week'; // Cook has no index of its own, so it goes to tonight's dinner
@@ -306,6 +314,29 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     return saved ? { tasks: saved, state: 'stale' } : { tasks: [], state: 'unreadable' };
   }
 
+  // What a finished run says, painted in place of the proposal it came from. `onBack` is also the
+  // only thing that clears the kept outcome, so the screen can be used again afterwards.
+  function paintOutcome(id, said, entry) {
+    const back = () => { outcomes.delete(id); window.location.hash = '#week'; };
+    if (entry.kind === 'threw') {
+      // What landed is unknown and saying so is the only honest outcome. It is kept like any other
+      // outcome, because a repaint that replaced it with a live Approve would be the worse answer.
+      const p = document.createElement('p');
+      p.className = 'banner banner-error';
+      p.setAttribute('role', 'alert');
+      p.textContent = 'Something went wrong applying this plan. Check the dates in Todoist before trying again.';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'replan-back';
+      button.setAttribute('data-back', '');
+      button.textContent = 'Back to the week';
+      button.addEventListener('click', back);
+      view.replaceChildren(p, button);
+      return;
+    }
+    renderApplied(view, { said, result: entry.result, onBack: back });
+  }
+
   // The replan preview, and the one place in the app where approval turns into writes. The writer is
   // built from the injectable factory so the real guard is what the route is tested against.
   // `isCurrent` says whether this route is still the one on screen; a write outlives a route change.
@@ -315,6 +346,11 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     const meals = days.flatMap((d) => d.meals);
     const meal = meals.find((m) => m.id === id);
     if (!meal) { showMissingMeal(); return; }
+    const said = `${mealTitle(meal)} is not happening`;
+    // This repair has already been run. Never a preview again, and never another Approve: the
+    // proposal is spent, and the report of what it did to a shared list is what belongs here.
+    const done = outcomes.get(id);
+    if (done) { paintOutcome(id, said, done); return; }
     let repair;
     try { repair = proposeRepair({ meals, changedId: id, today: today || new Date() }); } catch { repair = null; }
     if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
@@ -325,7 +361,6 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     // tap, below, because the screen can outlive the answer it was painted with.
     const enabledAtPaint = writesEnabled();
     const writer = createWriter({ token, enabled: enabledAtPaint });
-    const said = `${mealTitle(meal)} is not happening`;
     let applying = false;
 
     const approve = async () => {
@@ -351,13 +386,19 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
         // because proposeRepair is a seam. What landed is then unknown, and saying so is the only
         // honest outcome; guessing would be worse. A throw must also not escape a click listener.
         applying = false;
+        outcomes.set(id, { kind: 'threw' });
         if (!isCurrent()) return;
-        view.innerHTML = '<p class="banner banner-error" role="alert">Something went wrong applying this plan. Check the dates in Todoist before trying again.</p>';
+        paintOutcome(id, said, outcomes.get(id));
         return;
       }
       applying = false;
+      // Kept before anything is painted, and whether or not this route is still on screen: a report
+      // that cannot be drawn now is deferred to the next visit to this screen, never dropped. It is
+      // the only record that these writes happened, because nothing here is retried and the planner
+      // was not told.
+      outcomes.set(id, { kind: 'result', result });
       if (!isCurrent()) return;
-      renderApplied(view, { said, result, onBack: () => { window.location.hash = '#week'; } });
+      paintOutcome(id, said, outcomes.get(id));
     };
 
     const paintPreview = () => {
