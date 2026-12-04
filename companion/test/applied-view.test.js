@@ -150,6 +150,14 @@ describe('the applied-repair screen', () => {
     expect(el.querySelector('[data-applied-list]').textContent).toMatch(/<img src=x/);
   });
 
+  // The only control on the screen that reports a real write to a shared list. It had no class, and
+  // base.css has no generic `button` rule, so it rendered at the browser default -- well under the
+  // app's --tap target, which every other control in the app meets.
+  test('the way back is styled like a control of this app, not a browser default', () => {
+    const el = draw(outcome({ applied: [entry('tue', 'T')] }));
+    expect(el.querySelector('[data-back]').className).toBe('replan-back');
+  });
+
   test('the way back is a reported choice, not a navigation the view makes', () => {
     const el = document.createElement('div');
     let backs = 0;

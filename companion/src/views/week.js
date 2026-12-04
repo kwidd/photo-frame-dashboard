@@ -7,8 +7,10 @@ const SHORT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' 
 // The only route to the settings screen, which holds the switch that lets this app change Todoist.
 // It is here because the week is the one screen the tab bar always reaches -- and it is below, on
 // the failure path too, because a week that could not be loaded must not leave that switch
-// unreachable.
-const SETTINGS = '<p class="week-settings"><a href="#settings">Settings</a></p>';
+// unreachable. Exported for the shell's thrown-error screen, which is the other way a week fails to
+// load, and which must not be an exception to that reasoning: one copy, so the two cannot diverge.
+export const SETTINGS_LINK = '<p class="week-settings"><a href="#settings">Settings</a></p>';
+const SETTINGS = SETTINGS_LINK;
 
 export function renderWeek(container, week) {
   if (week && week.unavailable) {

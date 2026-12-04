@@ -86,7 +86,12 @@ describe('repairFor', () => {
     expect(r.problems.join(' ')).toMatch(/already past/i);
   });
 
-  test('past nights are not displaced when a later chain slides', () => {
+  // NOT a pin on the `e.day < t0` guard in the displacement loop: removing that guard leaves this
+  // test green, because every landing night is the changed night + 1 or later and the changed night
+  // is never past, so a past dinner can never be the one displaced. Kept as a statement of the
+  // property, not as its guard's test. The guard stays: it is what keeps the property true if the
+  // landing arithmetic ever changes.
+  test('no past night appears in a repair (true of the arithmetic, not enforced by the loop)', () => {
     const r = repairFor({ meals: WEEK, changedId: 'tue', today: D('2026-12-01') });
     expect([...ids(r.moves), ...ids(r.holds)]).not.toContain('mon');
   });
@@ -172,10 +177,18 @@ describe('repairFor', () => {
     expect(r.problems.join(' ')).toMatch(/Every chain still has its source cooked first/);
   });
 
-  test('an inconsistency this repair did not touch does not block it', () => {
+  // NOT a pin on the `touched` narrowing in the source-first check, which is what it was named for:
+  // this fixture produces NO EDGE AT ALL, because chainEdges resolves a Uses-leftovers-from line
+  // only backwards and this remix's source is dated after it. So there is no untouched-but-broken
+  // edge here for the narrowing to exclude, and removing the narrowing leaves this green. It is
+  // also not constructible: every edge chainEdges emits is directionally resolved, so an untouched
+  // edge satisfies source-first by construction. Retitled to what it does test -- that a chain line
+  // resolving to nothing elsewhere in the week does not make an unrelated repair un-approvable --
+  // and the narrowing is kept as the guard on that reasoning.
+  test('a chain line that resolves to nothing elsewhere in the week does not block a repair', () => {
     const meals = [
       ...WEEK,
-      // Remix dated before its own source: already wrong in the data, and nothing here moves it.
+      // Remix dated before its own source, so the line resolves to nothing and yields no edge.
       dinner('sat', 'Fennel salad', '2026-12-05', null, 'Fennel roast'),
       dinner('sun', 'Fennel roast', '2026-12-06'),
     ];
@@ -193,6 +206,30 @@ describe('repairFor', () => {
     ];
     const r = repairFor({ meals, changedId: 'tue', today: D('2026-12-01') });
     expect(r.checks.find((c) => c.label.startsWith('Every chain')).passed).toBe(false);
+  });
+
+  // The last night of the week always takes the hold branch: a dependent would have to fall after
+  // Sunday, so chainEdges can resolve nothing later and the chain is one meal long. Correct today
+  // and unpinned, including the reason the preview gives for it.
+  describe('the last dinner of the week', () => {
+    const SUNDAY = [
+      dinner('sat', 'Lentil bake', '2026-12-05'),
+      dinner('sun', 'Sunday roast', '2026-12-06', 'Makes two dinners: tonight plus Monday'),
+    ];
+
+    test('is held with the nothing-depends-on-it reason, even when it claims to cook double', () => {
+      const r = repairFor({ meals: SUNDAY, changedId: 'sun', today: D('2026-12-01') });
+      expect(r.ok).toBe(true);
+      expect(r.moves).toEqual([]);
+      expect(r.holds.map((h) => h.mealId)).toEqual(['sun']);
+      expect(r.holds[0].reason).toMatch(/Nothing depends on this dish/i);
+    });
+
+    test('empties its own night and touches nothing else', () => {
+      const r = repairFor({ meals: SUNDAY, changedId: 'sun', today: D('2026-12-01') });
+      expect(r.out).toEqual({ date: D('2026-12-06'), wasTitle: 'Sunday roast' });
+      expect([...ids(r.moves), ...ids(r.holds)]).not.toContain('sat');
+    });
   });
 
   test('nothing throws on hostile input', () => {

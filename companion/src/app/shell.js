@@ -5,7 +5,7 @@ import * as defaultQueue from '../store/queue.js';
 import { loadWeek, DINNER_SECTION } from '../model/week.js';
 import { findProjects, loadGroceryTasks } from '../model/projects.js';
 import { groupList } from '../grocery/group.js';
-import { renderWeek } from '../views/week.js';
+import { renderWeek, SETTINGS_LINK } from '../views/week.js';
 import { renderReading, renderStep, mealTitle } from '../views/meal.js';
 import { renderShop } from '../views/shop.js';
 import { renderReplan } from '../views/replan.js';
@@ -150,7 +150,10 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
           onRoute('setup');
           showSetup('Todoist rejected the saved token. Please sign in again.', { canRetry: true });
         } else {
-          view.innerHTML = `<p class="banner banner-error" role="alert">Something went wrong loading the ${mealId === null ? 'week' : (replan ? 'plan' : 'meal')}.</p><button type="button" data-retry>Try again</button>`;
+          // The Settings link is here for the same reason the week view's offline screen has one: a
+          // week that could not be loaded must not leave the write capability unreachable, and this
+          // is the other way a week fails to load.
+          view.innerHTML = `<p class="banner banner-error" role="alert">Something went wrong loading the ${mealId === null ? 'week' : (replan ? 'plan' : 'meal')}.</p><button type="button" data-retry>Try again</button>${SETTINGS_LINK}`;
           view.querySelector('[data-retry]').addEventListener('click', () => go(requested));
         }
       }

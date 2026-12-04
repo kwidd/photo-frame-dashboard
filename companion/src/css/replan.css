@@ -25,11 +25,16 @@
 .replan-checks { padding: 10px 12px; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); }
 .replan-checks li { padding: 4px 0; }
 .replan-checks li[data-passed='false'] { color: var(--error); }
-.replan-actions { display: grid; gap: 8px; }
-.replan-approve, .replan-discard { min-height: 52px; font: inherit; font-weight: 600; border-radius: var(--radius); border: 1px solid var(--primary); }
-.replan-approve { color: var(--on-primary); background: var(--primary); }
-.replan-approve:disabled, .replan-discard:disabled { opacity: .6; }
-.replan-discard { color: var(--ink); background: var(--card); border-color: var(--rule); }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .replan-checks-claimed { border-style: dashed; }
 .replan-checks-claimed h2 { color: var(--ink-2); }
+.replan-unresolved h2 { font-size: 1rem; margin-bottom: 4px; }
+.replan-unresolved ul { margin: 6px 0 0; padding-left: 20px; }
+.replan-unresolved p { margin: 0; }
+.replan-actions { display: grid; gap: 8px; }
+.replan-approve, .replan-discard, .replan-back { min-height: 52px; font: inherit; font-weight: 600; border-radius: var(--radius); border: 1px solid var(--primary); }
+.replan-approve { color: var(--on-primary); background: var(--primary); }
+.replan-approve:disabled, .replan-discard:disabled { opacity: .6; }
+.replan-discard, .replan-back { color: var(--ink); background: var(--card); border-color: var(--rule); }
+.replan-back { padding: 0 16px; }
+.replan-result .replan-back { margin-top: 8px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

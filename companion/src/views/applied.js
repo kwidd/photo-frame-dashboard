@@ -86,6 +86,10 @@ export function renderApplied(container, opts) {
 
   const back = document.createElement('button');
   back.type = 'button';
+  // Styled like every other control in this app: base.css has no generic `button` rule, so without
+  // a class this renders at the browser default, well under the --tap target. It is the only
+  // control on the screen that reports a real write to a shared list.
+  back.className = 'replan-back';
   back.setAttribute('data-back', '');
   back.textContent = 'Back to the week';
   back.addEventListener('click', () => { if (typeof onBack === 'function') onBack(); });

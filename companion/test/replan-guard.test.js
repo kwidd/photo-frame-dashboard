@@ -40,7 +40,7 @@ const NO_FETCH = () => { throw new Error('a test must never reach fetch'); };
 // only pin on the wiring R-M is about, and defaulting this field takes it away.
 // `writesEnabled` seeds the cache as a previous visit would have left it -- including, deliberately,
 // with values that are not booleans.
-function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl, storageFails = false } = {}) {
+function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl, storageFails = false, storageUnreadable = false } = {}) {
   // In the document, not detached: jsdom fires a checkbox's `change` event only for a connected
   // input, and `change` is what the real screen listens for (a keyboard toggle fires it too).
   const root = document.createElement('div');
@@ -50,6 +50,12 @@ function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl, st
   if (writesEnabled !== undefined) seed[WRITES_KEY] = writesEnabled;
   const cache = mem(seed);
   if (storageFails) cache.write = (k, v) => (k === WRITES_KEY ? false : (cache.store[k] = v, true));
+  // Storage that throws on read, which localStorage really does in some private-window and
+  // blocked-site-data configurations. An unreadable cache is not permission.
+  if (storageUnreadable) {
+    const read = cache.read;
+    cache.read = (k) => { if (k === WRITES_KEY) throw new DOMException('denied'); return read(k); };
+  }
   const opts = { cache, createClient: () => c, today: new Date(2026, 11, 1) };
   if (fetchImpl) opts.createWriter = (args) => createWriter({ ...args, fetchImpl });
   return { root, cache, shell: mountShell(root, opts) };
@@ -105,6 +111,22 @@ describe('the write capability switch', () => {
     expect(el.querySelector('a[href="#settings"]')).not.toBeNull();
   });
 
+  // The week view's `unavailable` path was deliberately given this link "because a week that could
+  // not be loaded must not leave that switch unreachable". A week load that THROWS lands on a
+  // different screen, which had no link: the capability could not be switched off while the week
+  // was failing that way.
+  test('a week whose load throws still links to it', async () => {
+    // Storage that throws on read: loadWeek reads its cache before its own try, so this is the path
+    // that reaches the shell's thrown-error screen rather than the week view's offline one.
+    const s = setup({ client });
+    const read = s.cache.read;
+    s.cache.read = (k) => { if (k === 'week') throw new DOMException('denied'); return read(k); };
+    await s.shell.go('week');
+    expect(s.root.textContent).toMatch(/went wrong loading the week/i);
+    expect(s.root.querySelector('a[href="#settings"]')).not.toBeNull();
+    expect(s.root.querySelector('[data-retry]')).not.toBeNull();
+  });
+
   test('turning it on persists it under writes-enabled', async () => {
     const s = setup({ client });
     await s.shell.go('settings');
@@ -138,6 +160,26 @@ describe('the write capability switch', () => {
     expect(s.cache.store['writes-enabled']).toBeUndefined();
     expect(toggle(s.root).checked).toBe(false);
     expect(s.root.textContent).toMatch(/could not be saved/i);
+  });
+
+  // The capability read fails closed. Four lines of catch, and nothing exercised them: a cache that
+  // throws must read as "no permission", never as permission by accident.
+  describe('when storage cannot even be read', () => {
+    test('the toggle shows off rather than throwing', async () => {
+      const s = setup({ client, storageUnreadable: true });
+      await s.shell.go('settings');
+      expect(toggle(s.root).checked).toBe(false);
+    });
+
+    test('an approved repair sends no request and says it is not allowed', async () => {
+      const calls = [];
+      const s = setup({ client, writesEnabled: true, storageUnreadable: true, fetchImpl: (...a) => { calls.push(a); } });
+      await s.shell.go('replan/tue');
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      expect(calls).toEqual([]);
+      expect(s.root.querySelector('[data-nothing-changed]').textContent).toMatch(/not allowed to change/i);
+    });
   });
 
   test('writes are refused until it is on, and the refusal names the screen', async () => {

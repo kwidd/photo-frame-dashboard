@@ -27,6 +27,22 @@ describe('createWriter', () => {
     expect((await w.setDueDate({ taskId: '1', date: null })).reason).toBe('disabled');
   });
 
+  // The single property this whole feature rests on, and it was unpinned: `enabled !== true` could
+  // be relaxed to `enabled === false` and the entire suite stayed green. The shell only ever passes
+  // a strict boolean, and its own read of the stored capability IS pinned, so this is the missing
+  // half of the same pin. Nothing but an exact `true` is permission -- not a stored string, not a
+  // half-written value, not anything another version of this app might leave behind.
+  test('only an exact true is permission: nothing else sends a request', async () => {
+    for (const enabled of ['yes', 'true', 'false', 1, -1, {}, [], [true], () => true, new Boolean(true), null, undefined, 0, '', NaN]) {
+      const calls = [];
+      const w = createWriter({ token: 't', enabled, fetchImpl: (...a) => { calls.push(a); } });
+      const label = `enabled = ${typeof enabled === 'object' || typeof enabled === 'function' ? typeof enabled : String(enabled)}`;
+      expect((await w.setDueDate({ taskId: 'a', date: D('2026-12-02'), expectedDate: D('2026-12-01') })), label).toEqual({ ok: false, reason: 'disabled' });
+      expect((await w.setDueDate({ taskId: 'a', date: null })), label).toEqual({ ok: false, reason: 'disabled' });
+      expect(calls, label).toEqual([]);
+    }
+  });
+
   test('it POSTs the task with a local date string and the bearer token', async () => {
     let seen = null;
     const w = createWriter({ token: 'tok', enabled: true, fetchImpl: async (url, opt) => {
@@ -36,6 +52,9 @@ describe('createWriter', () => {
     await w.setDueDate({ taskId: 'abc', date: D('2026-12-03'), expectedDate: D('2026-12-02') });
     expect(seen.url).toBe('https://api.todoist.com/api/v1/tasks/abc');
     expect(seen.opt.headers.Authorization).toBe('Bearer tok');
+    // Todoist reads the body as JSON only when it is told it is JSON; without this the date fields
+    // are ignored and the write answers 200 having changed nothing.
+    expect(seen.opt.headers['Content-Type']).toBe('application/json');
     expect(JSON.parse(seen.opt.body)).toEqual({ due_date: '2026-12-03' });
   });
 
