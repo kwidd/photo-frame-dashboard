@@ -23,11 +23,15 @@ turned on, by hand, on the device, and it is the only one:
   no delete, no complete, no rename, no move between projects or sections, and deliberately
   no general-purpose update.
 - Nothing is written until the exact change has been **shown on screen and approved**: which
-  dishes move, to which nights, and which lose their night. Discard writes nothing.
+  dishes move, to which nights, and which lose their night. Discard writes nothing, and once
+  a change is being applied neither control is live: the run reports what it did instead.
 - A night whose date changed in Todoist since that preview was drawn is **left alone**, and
   the app says which ones it left, rather than overwriting someone else's edit.
-- The only task ids it is ever handed are this week's dinners, so nothing in the
-  `Grocery List` project is written to by any path.
+- The only task ids it can write to are the dinners of the week on screen: the apply step is
+  handed that list and refuses any other id before sending anything, so nothing in the
+  `Grocery List` project is written to by any path. It also refuses a change that does not
+  say which day it is moving a dish to, so the one operation that takes a night away cannot
+  happen except where the preview said it would.
 
 The next section describes the one feature that uses this. Leave the toggle off and the app
 is a reader: an approved repair writes nothing and says on screen that it was not allowed to.
@@ -93,6 +97,18 @@ night the skipped dish came from is simply left empty. It reads no variant or pe
 part of a recipe and makes no judgement about what anyone should eat. It is arithmetic on
 the week's dates, nothing more — the judgement stays with the person reading the preview,
 which is why approval is a separate, deliberate tap.
+
+**It can also tell you it does not know.** Every request has a deadline. A write that was
+sent and not answered for in time is reported as exactly that: these dishes' dates in
+Todoist *may or may not* have changed, nothing was tried again, and you should check them.
+It is not reported as a failure, because "could not be changed" about a write that landed
+is the same kind of false statement as the reverse. Nothing is retried automatically, here
+or anywhere else in this feature.
+
+**The report of a run stays on the screen** until you leave it with *Back to the week* —
+including across switching to another app and back, which is what step 2 below asks you to
+do. That report is the only record that the writes happened: nothing is retried and the
+planner is not told, so do not navigate away from it until you have read it.
 
 **The planner is not updated.** The week in `Meals` is produced by a separate planning
 system, and telling that system a night changed needs a Worker endpoint **that does not
