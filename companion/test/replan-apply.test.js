@@ -91,6 +91,74 @@ describe('applying an approved repair', () => {
     expect(r.failed).toEqual([{ mealId: 'thu', title: 'Thursday Bean Pie', date: null, reason: 'bad-entry' }]);
   });
 
+  // write.js treats date === null as "clear this task's date", which is the one operation in this
+  // feature that takes a dish's night away. A move carrying `to: null` would therefore empty a
+  // night through the field nothing validated, and the outcome screen would report it as "Changed
+  // in Todoist" -- a date cleared, reported as a move applied. The in-process engine cannot produce
+  // one, but proposeRepair is the seam a Worker-supplied repair arrives through, over the network,
+  // which is the whole reason this validation exists.
+  test('a move with no date to move to is refused here, before any request', async () => {
+    for (const to of [null, undefined, new Date(NaN), '2026-12-02', 0]) {
+      const seen = [];
+      const r = await applyRepair({
+        repair: { ...R, moves: [{ mealId: 'tue', title: 'Harbour Bean Tray', from: D('2026-12-01'), to }], holds: [] },
+        writer: { setDueDate: async (a) => { seen.push(a); return { ok: true }; } },
+      });
+      expect(seen, String(to)).toEqual([]);
+      expect(r.failed.map((f) => f.reason), String(to)).toEqual(['bad-entry']);
+      expect(r.applied, String(to)).toEqual([]);
+    }
+  });
+
+  // README: "the only task ids it is ever handed are this week's dinners, so nothing in the
+  // `Grocery List` project is written to by any path." That was an assertion about today's engine,
+  // not an enforced invariant: nothing checked the id a repair named.
+  describe('the ids a repair is allowed to name', () => {
+    test('an id that is not one of this week’s dinners is refused, with no request', async () => {
+      const seen = [];
+      const r = await applyRepair({
+        repair: { ...R, moves: [{ mealId: 'gMilk', title: 'Milk', from: D('2026-12-01'), to: D('2026-12-02') }], holds: [] },
+        writer: { setDueDate: async (a) => { seen.push(a); return { ok: true }; } },
+        allowedIds: ['tue', 'wed', 'thu'],
+      });
+      expect(seen).toEqual([]);
+      expect(r.failed.map((f) => [f.mealId, f.reason])).toEqual([['gMilk', 'bad-entry']]);
+    });
+
+    test('a held id outside the list is refused too, so no date is cleared', async () => {
+      const seen = [];
+      const r = await applyRepair({
+        repair: { ...R, moves: [], holds: [{ mealId: 'gMilk', title: 'Milk', from: D('2026-12-03'), reason: 'x' }] },
+        writer: { setDueDate: async (a) => { seen.push(a); return { ok: true }; } },
+        allowedIds: ['tue', 'wed', 'thu'],
+      });
+      expect(seen).toEqual([]);
+      expect(r.failed.map((f) => f.reason)).toEqual(['bad-entry']);
+    });
+
+    test('the ids that are on the list are written as before', async () => {
+      const seen = [];
+      const r = await applyRepair({
+        repair: R,
+        writer: { setDueDate: async (a) => { seen.push(a.taskId); return { ok: true }; } },
+        allowedIds: new Set(['tue', 'wed', 'thu']),
+      });
+      expect(seen).toEqual(['tue', 'wed', 'thu']);
+      expect(r.applied.length).toBe(3);
+    });
+
+    test('one refused id does not stop the entries around it', async () => {
+      const seen = [];
+      const r = await applyRepair({
+        repair: { ...R, moves: [R.moves[0], { ...R.moves[1], mealId: 'gMilk' }] },
+        writer: { setDueDate: async (a) => { seen.push(a.taskId); return { ok: true }; } },
+        allowedIds: ['tue', 'thu'],
+      });
+      expect(seen).toEqual(['tue', 'thu']);
+      expect(r.failed.map((f) => [f.mealId, f.reason])).toEqual([['gMilk', 'bad-entry']]);
+    });
+  });
+
   test('one bad entry does not stop the entries around it', async () => {
     const seen = [];
     const r = await applyRepair({

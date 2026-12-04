@@ -347,6 +347,9 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     const meal = meals.find((m) => m.id === id);
     if (!meal) { showMissingMeal(); return; }
     const said = `${mealTitle(meal)} is not happening`;
+    // Taken from the week this screen was built from, not from the repair: a repair may only ever
+    // re-date a dinner of the week on screen.
+    const dinnerIds = meals.filter((m) => m && m.sectionName === DINNER_SECTION).map((m) => m.id);
     // This repair has already been run. Never a preview again, and never another Approve: the
     // proposal is spent, and the report of what it did to a shared list is what belongs here.
     const done = outcomes.get(id);
@@ -379,7 +382,11 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
         // before any request, which is the blocked outcome the result screen already states.
         const enabledNow = writesEnabled();
         const permitted = enabledNow === enabledAtPaint ? writer : createWriter({ token, enabled: enabledNow });
-        result = await applyRepair({ repair, writer: permitted });
+        // The only ids this run may name: the dinners of the week that is on screen. `repair` can
+        // come from the proposeRepair seam -- a Worker-supplied repair, over the network -- so the
+        // README's promise that nothing outside this week's dinners is ever written to is enforced
+        // here rather than assumed from the in-process engine's behaviour.
+        result = await applyRepair({ repair, writer: permitted, allowedIds: dinnerIds });
       } catch {
         // The last resort. applyRepair gives every entry a verdict, a writer that throws included,
         // so this is reached only by a repair whose entries it cannot even describe — possible

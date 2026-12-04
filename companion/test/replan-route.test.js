@@ -283,6 +283,31 @@ describe('replan route', () => {
     });
   });
 
+  // The README claims "the only task ids it is ever handed are this week's dinners, so nothing in
+  // the `Grocery List` project is written to by any path". proposeRepair is a seam, so that is only
+  // true if the shell enforces it rather than trusting whatever came back through the seam.
+  test('a repair naming an id that is not a dinner of this week writes nothing', async () => {
+    const calls = [];
+    const s = setup({
+      proposeRepair: () => ({
+        ok: true,
+        out: null,
+        moves: [{ mealId: 'gMilk', title: 'Milk', from: new Date(2026, 11, 1), to: new Date(2026, 11, 2) }],
+        holds: [{ mealId: 'gBread', title: 'Bread', from: new Date(2026, 11, 2), reason: 'x' }],
+        checks: [],
+        problems: [],
+      }),
+      createWriter: () => ({ setDueDate: async (a) => { calls.push(a); return { ok: true }; } }),
+    });
+    await s.shell.go('replan/tue');
+    s.root.querySelector('[data-approve]').click();
+    await tick();
+    expect(calls).toEqual([]);
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Nothing was changed in Todoist/i);
+    expect(s.root.querySelector('[data-failed]').textContent).toMatch(/Milk/);
+    expect(s.root.querySelector('[data-failed]').textContent).toMatch(/Bread/);
+  });
+
   test('a write still in flight when the route changes cannot paint over the new screen', async () => {
     let release;
     const gate = new Promise((r) => { release = r; });

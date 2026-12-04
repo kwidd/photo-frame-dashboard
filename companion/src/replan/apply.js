@@ -47,7 +47,10 @@ const result = (fields) => ({
   blocked: false, applied: [], failed: [], collisions: [], unknown: [], refused: false, planPublished: false, planReason: null, ...fields,
 });
 
-export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpoint, planTimeoutMs = PLAN_TIMEOUT_MS } = {}) {
+// `allowedIds` is the set of task ids this run may name -- the week's dinners, from the shell. Only
+// the shell calls this in the app, and it always passes them (pinned in test/replan-route.test.js);
+// omitting them skips the check, so a second caller must not forget them.
+export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpoint, planTimeoutMs = PLAN_TIMEOUT_MS, allowedIds } = {}) {
   // The last thing between a broken repair and a shared household list. Task 4 hides Approve when
   // `ok` is false, but that is a UI gate: the engine's `problems` exist because the engine can know
   // a repair is wrong, and writing one anyway is the worst outcome this feature can produce.
@@ -59,9 +62,12 @@ export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpo
   // here, with nothing sent. There is no mealId or title on such an entry to report night by night,
   // so the caller says only what it knows rather than naming undefined dishes.
   const writes = [
-    ...list(repair.moves).map((m) => ({ entry: m, date: m.to })),
-    ...list(repair.holds).map((h) => ({ entry: h, date: null })),
+    ...list(repair.moves).map((m) => ({ entry: m, date: m.to, kind: 'move' })),
+    ...list(repair.holds).map((h) => ({ entry: h, date: null, kind: 'hold' })),
   ];
+  // Which ids this run may name at all. A Set of nothing is not the same as no list: `undefined`
+  // means the caller stated no expectation, exactly as `expectedDate` does in write.js.
+  const permittedIds = allowedIds === undefined || allowedIds === null ? null : new Set(allowedIds);
 
   const applied = [];
   const failed = [];
@@ -78,6 +84,17 @@ export async function applyRepair({ repair, writer, publishRevisedPlan = noEndpo
     // rather than quietly write unguarded. `mealId` needs no check: write.js already rejects an
     // empty or non-string taskId before it issues any request.
     if (!dated(w.entry.from)) { failed.push({ ...outcome(w), reason: 'bad-entry' }); continue; }
+    // The date this write would SET, which `from` says nothing about. write.js reads date === null
+    // as "clear this task's date", so a move carrying `to: null` would take a dish's night away --
+    // the one irreversible-ish operation here -- through a field nothing checked, and the outcome
+    // screen would report it as a move applied. A move must name a day; a hold must name none. The
+    // hold half cannot fire while this function builds the list above, and is kept as the guard on
+    // whoever edits that line next.
+    if (w.kind === 'move' ? !dated(w.date) : w.date !== null) { failed.push({ ...outcome(w), reason: 'bad-entry' }); continue; }
+    // The id itself. The README promises that the only task ids this app is ever handed are this
+    // week's dinners, so nothing in the grocery project is written to by any path; proposeRepair is
+    // a seam, so that promise holds only if it is enforced rather than assumed.
+    if (permittedIds && !permittedIds.has(w.entry.mealId)) { failed.push({ ...outcome(w), reason: 'bad-entry' }); continue; }
     attempted += 1;
     // `expectedDate` is that date, holds included: a night moved in Todoist since the preview
     // collides rather than being overwritten. Todoist state wins.
