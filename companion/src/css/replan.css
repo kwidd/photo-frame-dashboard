@@ -28,6 +28,6 @@
 .replan-actions { display: grid; gap: 8px; }
 .replan-approve, .replan-discard { min-height: 52px; font: inherit; font-weight: 600; border-radius: var(--radius); border: 1px solid var(--primary); }
 .replan-approve { color: var(--on-primary); background: var(--primary); }
-.replan-approve:disabled { opacity: .6; }
+.replan-approve:disabled, .replan-discard:disabled { opacity: .6; }
 .replan-discard { color: var(--ink); background: var(--card); border-color: var(--rule); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

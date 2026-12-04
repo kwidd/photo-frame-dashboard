@@ -63,9 +63,13 @@ export function renderReplan(container, opts) {
     ? `<section class="replan-changes"><h2>Proposed changes</h2><ul class="replan-list">${changes}${held}</ul>${emptied}${!changes && !held && !out ? '<p class="replan-none">No dates would change.</p>' : ''}</section><section class="replan-groceries"><h2>Groceries</h2>${BUCKETS.map((b) => bucket(b, delta)).join('')}</section>`
     : '';
 
-  container.innerHTML = `<div class="replan"><h1 class="replan-said" data-said>${esc(said)}</h1><p class="replan-reason" data-reason>${reason}</p>${problemBox}${outcome}${checksPanel}<div class="replan-actions">${approve}<button type="button" class="replan-discard" data-discard>Discard, change nothing</button></div></div>`;
+  // Discard mirrors approve exactly: both are dead while a run is in flight. "Discard, change
+  // nothing" is a promise, and once the writes are issued it is one this screen cannot keep -- a tap
+  // mid-run would leave the owner told nothing changed while the shared list is edited anyway. The
+  // run reports itself when it finishes, so the only thing lost here is a false claim.
+  container.innerHTML = `<div class="replan"><h1 class="replan-said" data-said>${esc(said)}</h1><p class="replan-reason" data-reason>${reason}</p>${problemBox}${outcome}${checksPanel}<div class="replan-actions">${approve}<button type="button" class="replan-discard" data-discard${applying ? ' disabled' : ''}>Discard, change nothing</button></div></div>`;
 
   const approveEl = container.querySelector('[data-approve]');
   if (approveEl) approveEl.addEventListener('click', () => { if (!applying && typeof onApprove === 'function') onApprove(); });
-  container.querySelector('[data-discard]').addEventListener('click', () => { if (typeof onDiscard === 'function') onDiscard(); });
+  container.querySelector('[data-discard]').addEventListener('click', () => { if (!applying && typeof onDiscard === 'function') onDiscard(); });
 }

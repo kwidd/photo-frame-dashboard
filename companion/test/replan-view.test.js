@@ -112,6 +112,27 @@ describe('renderReplan', () => {
     expect(onApprove).not.toHaveBeenCalled();
   });
 
+  // Discard mirrors approve exactly while a run is in flight. "Discard, change nothing" is a
+  // promise the README makes in those words, and a tap on it mid-run changes nothing on screen
+  // while both writes land: the owner is told their plan was discarded and the shared list is
+  // edited anyway. A slow or hung write is the realistic trigger, because then Approve is disabled
+  // and this is the only live control on the screen.
+  test('while applying, the discard control is disabled so it cannot claim nothing changed', () => {
+    const onDiscard = vi.fn();
+    renderReplan(el, { repair: R, delta: DELTA, said: 'x', applying: true, onDiscard });
+    expect(el.querySelector('[data-discard]').disabled).toBe(true);
+    el.querySelector('[data-discard]').click();
+    expect(onDiscard).not.toHaveBeenCalled();
+  });
+
+  test('discard is live again once the run is over', () => {
+    const onDiscard = vi.fn();
+    renderReplan(el, { repair: R, delta: DELTA, said: 'x', applying: false, onDiscard });
+    expect(el.querySelector('[data-discard]').disabled).toBe(false);
+    el.querySelector('[data-discard]').click();
+    expect(onDiscard).toHaveBeenCalledTimes(1);
+  });
+
   test('the controls call their handlers', () => {
     const onApprove = vi.fn(); const onDiscard = vi.fn();
     renderReplan(el, { repair: R, delta: DELTA, said: 'x', onApprove, onDiscard });
