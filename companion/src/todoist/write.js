@@ -5,8 +5,13 @@
 //    { ok: false, reason: 'disabled' } and makes no network call of any kind, read or write.
 //  - There is exactly one verb: set a task's due date, or clear it. No create, delete, complete,
 //    retitle or move, and deliberately no general-purpose updateTask.
-//  - setDueDate never throws. Failures resolve { ok: false, reason } with reason one of
-//    'disabled' | 'collision' | 'auth' | 'network' | 'rejected'.
+//  - setDueDate never throws, and never hangs. Failures resolve { ok: false, reason } with reason
+//    one of 'disabled' | 'invalid' | 'collision' | 'auth' | 'network' | 'rejected' | 'timeout'.
+//    The seven mean seven different things and the outcome screen says a different sentence for
+//    each group, so do not collapse any two of them:
+//      'invalid'  this app refused the input; nothing was sent, so Todoist saw nothing
+//      'rejected' Todoist answered and refused the write
+//      'timeout'  the write was sent and we did not hear back: it may or may not have landed
 //  - Collision check: Todoist has no conditional update, so when `expectedDate` is given the task is
 //    read first and written only if its current due date still matches. A mismatch writes nothing.
 import { TodoistError, TodoistAuthError } from './client.js';
@@ -21,13 +26,38 @@ const BASE = 'https://api.todoist.com/api/v1';
 // The shell needs no copy at all: it refuses by building a writer with `enabled: false`.
 export const DISABLED = 'disabled';
 
+// Every request gets a deadline. Without one a hung write left the screen on "Applying…" for ever,
+// with no control live and no outcome ever rendered, while writes could still land unreported.
+//
+// It is a race against a timer, not an abort: AbortSignal.timeout does not exist on the build target
+// (safari15), and aborting would not tell us whether the write landed anyway. So a POST that loses
+// the race is 'timeout' -- an UNKNOWN, reported as such -- and never a failure.
+export const REQUEST_TIMEOUT_MS = 15000;
+
+// Private, so only a deadline this module set can be mistaken for one.
+class Deadline extends Error {}
+
+// Rejects with Deadline when `promise` has not settled within `ms`. The timer is always cleared, so
+// a request that answers in time leaves nothing pending behind it.
+async function withDeadline(promise, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Deadline()), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function reasonFor(err) {
   if (err instanceof TodoistAuthError) return 'auth';
   if (err instanceof TodoistError) return err.status === undefined ? 'network' : 'rejected';
   return 'network';
 }
 
-export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = false } = {}) {
+export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = false, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   // Only GET bodies are read. A successful write may legitimately have an empty or non-JSON body
   // (204, empty 200); it must not be reported as a failure.
   async function request(method, path, body) {
@@ -58,9 +88,10 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
   async function setDueDate({ taskId, date, expectedDate } = {}) {
     if (enabled !== true) return { ok: false, reason: DISABLED };
     // Fail closed before any request: an empty id would hit /tasks/ (the create endpoint), and a
-    // missing token would only produce a pointless 401.
-    if (typeof taskId !== 'string' || taskId === '') return { ok: false, reason: 'rejected' };
-    if (typeof token !== 'string' || token === '') return { ok: false, reason: 'rejected' };
+    // missing token would only produce a pointless 401. 'invalid', not 'rejected': nothing was sent,
+    // so the outcome screen must not tell the owner to go and check this one in Todoist.
+    if (typeof taskId !== 'string' || taskId === '') return { ok: false, reason: 'invalid' };
+    if (typeof token !== 'string' || token === '') return { ok: false, reason: 'invalid' };
     try {
       let body;
       if (date === null) {
@@ -74,18 +105,33 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
       } else if (date instanceof Date && !Number.isNaN(date.getTime())) {
         body = { due_date: formatLocalDay(date) };
       } else {
-        return { ok: false, reason: 'rejected' };
+        return { ok: false, reason: 'invalid' };
       }
       if (expectedDate !== undefined) {
         if (expectedDate !== null && !(expectedDate instanceof Date && !Number.isNaN(expectedDate.getTime()))) {
-          return { ok: false, reason: 'rejected' };
+          return { ok: false, reason: 'invalid' };
         }
-        const task = await request('GET', `/tasks/${encodeURIComponent(taskId)}`);
+        let task;
+        try {
+          task = await withDeadline(request('GET', `/tasks/${encodeURIComponent(taskId)}`), timeoutMs);
+        } catch (err) {
+          // The read comes before the write, so a read that times out sent no write at all. That is
+          // a plain failure, not an unknown: saying this night "may or may not have changed" about a
+          // task nothing was POSTed to would be its own false claim, in the safe direction but still
+          // false, and it would send the owner to Todoist to check a change nobody made.
+          return { ok: false, reason: err instanceof Deadline ? 'network' : reasonFor(err) };
+        }
         const current = taskDueDay(task);
         const expected = expectedDate === null ? null : formatLocalDay(expectedDate);
         if (current === UNREADABLE || current !== expected) return { ok: false, reason: 'collision' };
       }
-      await request('POST', `/tasks/${encodeURIComponent(taskId)}`, body);
+      try {
+        await withDeadline(request('POST', `/tasks/${encodeURIComponent(taskId)}`, body), timeoutMs);
+      } catch (err) {
+        // The write was sent. Losing the race says only that no answer arrived in time, so whether
+        // the date changed is genuinely unknown and the caller is told exactly that.
+        return { ok: false, reason: err instanceof Deadline ? 'timeout' : reasonFor(err) };
+      }
       return { ok: true };
     } catch (err) {
       return { ok: false, reason: reasonFor(err) };

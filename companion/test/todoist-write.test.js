@@ -98,14 +98,16 @@ describe('createWriter', () => {
     expect(methods).toEqual(['POST']);
   });
 
-  test('a missing or empty taskId or token is rejected with no request', async () => {
+  // 'invalid' and not 'rejected': this app refused the input, Todoist never saw it. The outcome
+  // screen tells the owner to check a refused write in Todoist, which is false for these.
+  test('a missing or empty taskId or token is refused with no request', async () => {
     const calls = [];
     const fetchImpl = async (...a) => { calls.push(a); return { ok: true, status: 200, json: async () => ({}) }; };
     for (const taskId of ['', undefined, 0, null]) {
-      expect(await createWriter({ token: 't', enabled: true, fetchImpl }).setDueDate({ taskId, date: null, expectedDate: null })).toEqual({ ok: false, reason: 'rejected' });
+      expect(await createWriter({ token: 't', enabled: true, fetchImpl }).setDueDate({ taskId, date: null, expectedDate: null })).toEqual({ ok: false, reason: 'invalid' });
     }
     for (const token of ['', undefined]) {
-      expect(await createWriter({ token, enabled: true, fetchImpl }).setDueDate({ taskId: 'a', date: null })).toEqual({ ok: false, reason: 'rejected' });
+      expect(await createWriter({ token, enabled: true, fetchImpl }).setDueDate({ taskId: 'a', date: null })).toEqual({ ok: false, reason: 'invalid' });
     }
     expect(calls).toEqual([]);
   });
@@ -184,10 +186,60 @@ describe('createWriter', () => {
     expect((await mk(async () => { throw new TypeError('offline'); }).setDueDate({ taskId: 'a', date: null })).reason).toBe('network');
   });
 
-  test('an invalid Date is rejected without a request', async () => {
+  test('an invalid Date is refused without a request', async () => {
     const calls = [];
     const w = createWriter({ token: 't', enabled: true, fetchImpl: async (...a) => { calls.push(a); } });
-    expect(await w.setDueDate({ taskId: 'a', date: new Date(NaN) })).toEqual({ ok: false, reason: 'rejected' });
+    expect(await w.setDueDate({ taskId: 'a', date: new Date(NaN) })).toEqual({ ok: false, reason: 'invalid' });
     expect(calls).toEqual([]);
+  });
+
+  test('an unusable expectedDate is refused without a request', async () => {
+    const calls = [];
+    const w = createWriter({ token: 't', enabled: true, fetchImpl: async (...a) => { calls.push(a); } });
+    for (const expectedDate of ['2026-12-02', 0, new Date(NaN), {}]) {
+      expect(await w.setDueDate({ taskId: 'a', date: null, expectedDate })).toEqual({ ok: false, reason: 'invalid' });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  // A write that never comes back used to leave the screen on "Applying…" for ever with no control
+  // live and no outcome ever rendered. The deadline is a race, not an abort, so a POST that loses it
+  // may still land: it is reported as UNKNOWN and never as a failure, because "could not be changed"
+  // about a write that did change something is the same lie the rest of this screen exists to avoid.
+  describe('the deadline', () => {
+    const never = () => new Promise(() => {});
+
+    test('a POST that never comes back is a timeout, not a failure', async () => {
+      const methods = [];
+      const w = createWriter({ token: 't', enabled: true, timeoutMs: 5, fetchImpl: (url, opt) => {
+        methods.push((opt && opt.method) || 'GET');
+        if (opt && opt.method === 'POST') return never();
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ due: { date: '2026-12-02' } }) });
+      } });
+      expect(await w.setDueDate({ taskId: 'a', date: D('2026-12-03'), expectedDate: D('2026-12-02') })).toEqual({ ok: false, reason: 'timeout' });
+      expect(methods).toEqual(['GET', 'POST']);
+    });
+
+    test('a POST with no expectation to check still has a deadline', async () => {
+      const w = createWriter({ token: 't', enabled: true, timeoutMs: 5, fetchImpl: never });
+      expect(await w.setDueDate({ taskId: 'a', date: null })).toEqual({ ok: false, reason: 'timeout' });
+    });
+
+    // The collision read happens before the write, so a read that times out sent nothing. Calling
+    // that unknown would overstate it: the honest answer is that this write failed.
+    test('a collision read that never comes back is a failure, and nothing is written', async () => {
+      const methods = [];
+      const w = createWriter({ token: 't', enabled: true, timeoutMs: 5, fetchImpl: (url, opt) => {
+        methods.push((opt && opt.method) || 'GET');
+        return never();
+      } });
+      expect(await w.setDueDate({ taskId: 'a', date: D('2026-12-03'), expectedDate: D('2026-12-02') })).toEqual({ ok: false, reason: 'network' });
+      expect(methods).toEqual(['GET']);
+    });
+
+    test('a write that answers inside the deadline is unaffected', async () => {
+      const w = createWriter({ token: 't', enabled: true, timeoutMs: 5000, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ due: { date: '2026-12-02' } }) }) });
+      expect(await w.setDueDate({ taskId: 'a', date: D('2026-12-03'), expectedDate: D('2026-12-02') })).toEqual({ ok: true });
+    });
   });
 });

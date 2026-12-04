@@ -172,6 +172,53 @@ describe('applying an approved repair', () => {
     expect(r.applied).toEqual([]);
   });
 
+  // A write we did not hear back about is neither applied nor failed, and it must not be reported as
+  // either: "could not be changed, check these in Todoist" about a write that landed is the same
+  // false claim as "changed in Todoist" about one that did not. It gets its own bucket and its own
+  // sentence on the outcome screen.
+  describe('a write we did not hear back about', () => {
+    test('is its own bucket, not a failure and not a collision', async () => {
+      const r = await applyRepair({ repair: R, writer: { setDueDate: async () => ({ ok: false, reason: 'timeout' }) } });
+      expect(r.unknown.map((u) => u.mealId)).toEqual(['tue', 'wed', 'thu']);
+      expect(r.failed).toEqual([]);
+      expect(r.collisions).toEqual([]);
+      expect(r.applied).toEqual([]);
+    });
+
+    test('carries the date that write was for, like every other outcome entry', async () => {
+      const r = await applyRepair({
+        repair: { ...R, moves: [R.moves[0]], holds: [] },
+        writer: { setDueDate: async () => ({ ok: false, reason: 'timeout' }) },
+      });
+      expect(r.unknown).toEqual([{ mealId: 'tue', title: 'Harbour Bean Tray', date: D('2026-12-02') }]);
+    });
+
+    test('does not stop the run, and does not count as something landing', async () => {
+      let n = 0;
+      let published = 0;
+      const r = await applyRepair({
+        repair: R,
+        writer: { setDueDate: async () => (++n === 1 ? { ok: false, reason: 'timeout' } : { ok: true }) },
+        publishRevisedPlan: async (arg) => { published += 1; return { ok: true, got: arg }; },
+      });
+      expect(n).toBe(3);
+      expect(r.unknown.map((u) => u.mealId)).toEqual(['tue']);
+      expect(r.applied.map((a) => a.mealId)).toEqual(['wed', 'thu']);
+      expect(published).toBe(1); // the two that landed are still published
+    });
+
+    test('a run of nothing but unknowns publishes no revised plan', async () => {
+      let published = 0;
+      const r = await applyRepair({
+        repair: R,
+        writer: { setDueDate: async () => ({ ok: false, reason: 'timeout' }) },
+        publishRevisedPlan: async () => { published += 1; return { ok: true }; },
+      });
+      expect(published).toBe(0); // nothing is known to have landed, so nothing is recorded as having
+      expect(r.planReason).toBe('nothing-applied');
+    });
+  });
+
   test('a repair the engine calls broken is refused, and nothing is written', async () => {
     let n = 0;
     const r = await applyRepair({
@@ -279,6 +326,20 @@ describe('applying an approved repair', () => {
       expect(r.applied.length).toBe(3);
       expect(r.planPublished).toBe(false);
       expect(r.planReason).toBe('publish-failed');
+    });
+
+    // This write happens after every Todoist write has landed, so a hung one hangs the whole run
+    // with the shared list already changed and nothing on screen to say so.
+    test('a second write that never comes back has a deadline of its own', async () => {
+      const r = await applyRepair({
+        repair: R,
+        writer: alwaysOk(),
+        publishRevisedPlan: () => new Promise(() => {}),
+        planTimeoutMs: 5,
+      });
+      expect(r.applied.length).toBe(3);
+      expect(r.planPublished).toBe(false);
+      expect(r.planReason).toBe('timeout');
     });
   });
 });
