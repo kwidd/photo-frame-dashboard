@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { mountShell, normaliseRoute, TOKEN_KEY, WRITES_KEY } from '../src/app/shell.js';
+import { mountShell, normaliseRoute, TOKEN_KEY } from '../src/app/shell.js';
 import { DINNER_SECTION } from '../src/model/week.js';
 import { renderReading } from '../src/views/meal.js';
 import { FIXTURES } from './fixtures/recipes.js';
@@ -16,10 +16,11 @@ const client = { listProjects: async () => [{ id: 'p1', name: 'Meals' }], listTa
 
 function setup({ token = 'tok', client: c = client, proposeRepair, createWriter } = {}) {
   const root = document.createElement('div');
-  // The write capability is on throughout this file. These tests are about what an approved repair
-  // does with the writer it is given, and the shell re-reads the stored capability when Approve is
-  // tapped -- so without this they would exercise the guard (see replan-guard.test.js) instead.
-  const cache = mem(token ? { [TOKEN_KEY]: token, [WRITES_KEY]: true } : { [WRITES_KEY]: true });
+  // No write capability is stored, and these tests do not need one: the shell refuses by handing
+  // applyRepair a writer built `enabled: false`, and every writer injected below is a fake that has
+  // no such guard. What the stored capability does is tested in replan-guard.test.js, against the
+  // real writer. These tests are about what an approved repair does with the writer it is given.
+  const cache = mem(token ? { [TOKEN_KEY]: token } : {});
   const opts = { cache, createClient: () => c, today: new Date(2026, 11, 1) };
   if (proposeRepair) opts.proposeRepair = proposeRepair;
   if (createWriter) opts.createWriter = createWriter;

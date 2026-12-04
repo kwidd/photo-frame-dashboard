@@ -27,16 +27,20 @@ const tasks = [
 ];
 const client = { listProjects: async () => [{ id: 'p1', name: 'Meals' }], listTasks: async () => tasks, listSections: async () => [{ id: 's1', name: 'Dinner' }] };
 
-// `fetchImpl` is handed to the real createWriter, so the guard, the collision read and the request
-// bodies are all the shipped ones. `writesEnabled` seeds the cache as a previous visit would have
-// left it -- including, deliberately, with values that are not booleans.
-// The default `fetchImpl` is the belt on this project's hard constraint that no test reaches the
-// real Todoist API. Three tests here approve with the guard off and supply none of their own; today
-// the guard stops the run before any transport is touched, but if it ever did not, this fails the
-// test loudly instead of letting `globalThis.fetch` carry a write to a live household account.
+// The belt on this project's hard constraint that no test reaches the real Todoist API: the global
+// `fetch` is replaced (see beforeEach) for the whole file, so even a test that leaves the shell to
+// build its own writer cannot carry a write to a live household account. write.js maps a throw here
+// to reason 'network', so this is a barrier, not an alarm -- what fails a test is its assertions.
 const NO_FETCH = () => { throw new Error('a test must never reach fetch'); };
 
-function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl = NO_FETCH, storageFails = false } = {}) {
+// `fetchImpl`, when given, is handed to the real createWriter, so the guard, the collision read and
+// the request bodies are all the shipped ones. It is deliberately NOT defaulted: a test that passes
+// none leaves `createWriter` unset, so the shell uses its own `defaultCreateWriter` and that whole
+// chain -- mountShell -> write.js's guard -> the transport -- is what the run exercises. That is the
+// only pin on the wiring R-M is about, and defaulting this field takes it away.
+// `writesEnabled` seeds the cache as a previous visit would have left it -- including, deliberately,
+// with values that are not booleans.
+function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl, storageFails = false } = {}) {
   // In the document, not detached: jsdom fires a checkbox's `change` event only for a connected
   // input, and `change` is what the real screen listens for (a keyboard toggle fires it too).
   const root = document.createElement('div');
@@ -56,7 +60,7 @@ function setup({ token = 'tok', client: c = client, writesEnabled, fetchImpl = N
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const toggle = (root) => root.querySelector('[data-allow-writes]');
 
-beforeEach(() => { window.location.hash = ''; document.body.replaceChildren(); });
+beforeEach(() => { window.location.hash = ''; document.body.replaceChildren(); globalThis.fetch = NO_FETCH; });
 
 describe('the write capability switch', () => {
   test('normaliseRoute accepts settings and nothing looser', () => {
