@@ -10,6 +10,9 @@
 //  - Collision check: Todoist has no conditional update, so when `expectedDate` is given the task is
 //    read first and written only if its current due date still matches. A mismatch writes nothing.
 import { TodoistError, TodoistAuthError } from './client.js';
+// The one due-day reader, shared with src/model/week.js. The three due shapes, and why a
+// zone-suffixed datetime must be parsed rather than sliced, are documented there.
+import { UNREADABLE, formatLocalDay, taskDueDay } from './due.js';
 
 const BASE = 'https://api.todoist.com/api/v1';
 
@@ -17,37 +20,6 @@ const BASE = 'https://api.todoist.com/api/v1';
 // a blocked run from a failed one, and must mean this exact string rather than a second copy of it.
 // The shell needs no copy at all: it refuses by building a writer with `enabled: false`.
 export const DISABLED = 'disabled';
-
-// Local calendar date as YYYY-MM-DD. Never toISOString: it converts to UTC and shifts the day
-// in a negative-offset zone.
-function formatLocalDate(date) {
-  const y = String(date.getFullYear()).padStart(4, '0');
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-const UNREADABLE = Symbol('unreadable');
-
-// The local calendar day a task is due on: 'YYYY-MM-DD', null when the task has no due, or
-// UNREADABLE when it cannot be established (the caller must then refuse, never assume).
-function dueDay(task) {
-  if (task === null || typeof task !== 'object') return UNREADABLE;
-  if (task.due === null || task.due === undefined) return null;
-  const raw = task.due.date;
-  if (typeof raw !== 'string') return UNREADABLE;
-  // A plain date, or a floating datetime with no zone, is already a local day: slice it.
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw)) return raw.slice(0, 10);
-  // A zone-suffixed datetime names an exact instant. Slicing it would give the UTC day, which near
-  // midnight is not the local day, so parse it and format the LOCAL day. new Date(string) is
-  // forbidden for date-only strings (read as UTC midnight) but is correct and unambiguous here.
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(raw)) {
-    const d = new Date(raw);
-    return Number.isNaN(d.getTime()) ? UNREADABLE : formatLocalDate(d);
-  }
-  return UNREADABLE;
-}
 
 function reasonFor(err) {
   if (err instanceof TodoistAuthError) return 'auth';
@@ -100,7 +72,7 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
         // Object. Confirm with a supervised write before relying on this.
         body = { due_string: 'no date' };
       } else if (date instanceof Date && !Number.isNaN(date.getTime())) {
-        body = { due_date: formatLocalDate(date) };
+        body = { due_date: formatLocalDay(date) };
       } else {
         return { ok: false, reason: 'rejected' };
       }
@@ -109,8 +81,8 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
           return { ok: false, reason: 'rejected' };
         }
         const task = await request('GET', `/tasks/${encodeURIComponent(taskId)}`);
-        const current = dueDay(task);
-        const expected = expectedDate === null ? null : formatLocalDate(expectedDate);
+        const current = taskDueDay(task);
+        const expected = expectedDate === null ? null : formatLocalDay(expectedDate);
         if (current === UNREADABLE || current !== expected) return { ok: false, reason: 'collision' };
       }
       await request('POST', `/tasks/${encodeURIComponent(taskId)}`, body);

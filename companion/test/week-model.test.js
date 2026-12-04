@@ -181,6 +181,39 @@ describe('due.date shapes', () => {
     expect(w.days[6].meals.map((m) => m.id).sort()).toEqual(['x', 'y']);
   });
 
+  // The third shape: a zone-suffixed datetime, which names an instant rather than a calendar day.
+  // 2026-12-03T07:00Z is 23:00 on Wednesday 2026-12-02 in Los Angeles, so its UTC day and its local
+  // day are different days. Slicing the first ten characters gives the UTC day, which is the day
+  // nobody in the household sees. This assertion is what stops the two below passing vacuously:
+  // under TZ=UTC they would hold whichever reader the model used.
+  const lateEvening = '2026-12-03T07:00:00.000Z';
+  test('the pinned timezone really separates the UTC day from the local day', () => {
+    const d = new Date(lateEvening);
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 11, 2]);
+    expect(lateEvening.slice(0, 10)).toBe('2026-12-03');
+  });
+
+  test('a zone-suffixed datetime is read as its local day, not its UTC day', () => {
+    const d = localDate(lateEvening);
+    expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 11, 2]);
+    expect([d.getHours(), d.getMinutes()]).toEqual([0, 0]);
+  });
+
+  // The whole point of one reader: the week view and the write client must agree about which night a
+  // task is on. Disagreeing here means the app previews a change to Wednesday and POSTs a hold for
+  // Thursday, then reports the mismatch as the partner having moved the dish.
+  test('a zoned dinner lands on the local night in the week, not the UTC one', async () => {
+    const tasks = [{ id: 'z', section_id: 'sd', content: 'Zoned dinner', description: '', due: { date: lateEvening } }];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-01') });
+    expect(w.days[2].meals.map((m) => m.id)).toEqual(['z']); // Wednesday
+    expect(w.days[3].meals.map((m) => m.id)).toEqual([]); // not Thursday
+  });
+
+  test('an unreadable due value is still no day at all', () => {
+    for (const bad of [undefined, null, 5, '', 'next tuesday', '2026-13-01', '2026-12-02T18:00:00+99:00']) {
+      expect(localDate(bad)).toBeNull();
+    }
+  });
 });
 
 describe('projects and grocery sections', () => {

@@ -3,6 +3,7 @@
 import { parseRecipe } from '../recipe/parse.js';
 import { chainEdges } from '../recipe/chain.js';
 import { TodoistAuthError } from '../todoist/client.js';
+import { dueDate } from '../todoist/due.js';
 import { findProjects, MEALS_PROJECT, GROCERY_PROJECT } from './projects.js';
 
 export { MEALS_PROJECT, GROCERY_PROJECT };
@@ -20,15 +21,11 @@ export const DINNER_SECTION = 'Dinner';
 // is as far as that label can reach before "Fri" starts being able to mean a month away.
 export const UPCOMING_HORIZON_DAYS = 14;
 
-// Todoist due.date is "YYYY-MM-DD" or a floating "YYYY-MM-DDTHH:MM:SS" with no zone. Both are
-// local calendar days, so take the first 10 characters and build the Date from parts.
-// new Date(string) would read the date-only shape as UTC midnight and shift the weekday.
-export function localDate(value) {
-  const m = typeof value === 'string' ? value.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
-  if (!m) return null;
-  const d = new Date(+m[1], +m[2] - 1, +m[3]);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
+// The local calendar day a Todoist due value names, as a local Date at midnight, or null when there
+// is no readable day. Delegated to the one due-day reader in src/todoist/due.js: this module and
+// src/todoist/write.js must never disagree about which night a task is on, or the app previews a
+// change to one night and writes another.
+export const localDate = dueDate;
 
 const key = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
