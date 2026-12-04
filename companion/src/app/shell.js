@@ -319,8 +319,12 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   }
 
   // What a finished run says, painted in place of the proposal it came from. `onBack` is also the
-  // only thing that clears the kept outcome, so the screen can be used again afterwards.
-  function paintOutcome(id, said, entry) {
+  // only thing that clears the kept outcome, so the screen can be used again afterwards. The
+  // heading is carried on the entry rather than recomputed from the week: by the time this is
+  // painted again the dish may no longer be in the week at all -- a hold clears its due date, and
+  // the week model keeps only dated tasks -- and the report must not depend on finding it.
+  function paintOutcome(id, entry) {
+    const said = typeof entry.said === 'string' ? entry.said : '';
     const back = () => { outcomes.delete(id); window.location.hash = '#week'; };
     if (entry.kind === 'threw') {
       // What landed is unknown and saying so is the only honest outcome. It is kept like any other
@@ -345,6 +349,16 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   // built from the injectable factory so the real guard is what the route is tested against.
   // `isCurrent` says whether this route is still the one on screen; a write outlives a route change.
   function drawReplan(week, id, token, grocery, isCurrent) {
+    // The report of a finished run comes first, ahead of every reason this function has for
+    // painting something else. This repair has already been run: it is never a preview again and
+    // never offers another Approve, and the report is the only record that the writes happened,
+    // because nothing is retried and the planner was not told. Both of the returns below would
+    // destroy it, and one of them does so on the README's own first-real-write path: step 1 is a
+    // hold, which clears the dish's due date, the week model keeps only tasks that have one, so
+    // the refetch of step 2's app switch comes back without that meal at all. It is only cleared
+    // by "Back to the week".
+    const done = outcomes.get(id);
+    if (done) { paintOutcome(id, done); return; }
     if (week && week.unavailable) { renderWeek(view, week); return; }
     const days = Array.isArray(week && week.days) ? week.days : [];
     const meals = days.flatMap((d) => d.meals);
@@ -354,10 +368,6 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     // Taken from the week this screen was built from, not from the repair: a repair may only ever
     // re-date a dinner of the week on screen.
     const dinnerIds = meals.filter((m) => m && m.sectionName === DINNER_SECTION).map((m) => m.id);
-    // This repair has already been run. Never a preview again, and never another Approve: the
-    // proposal is spent, and the report of what it did to a shared list is what belongs here.
-    const done = outcomes.get(id);
-    if (done) { paintOutcome(id, said, done); return; }
     let repair;
     try { repair = proposeRepair({ meals, changedId: id, today: today || new Date() }); } catch { repair = null; }
     if (!repair || typeof repair !== 'object') repair = { ok: false, out: null, moves: [], holds: [], checks: [], problems: ['The repair could not be worked out.'] };
@@ -413,9 +423,9 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
         // because proposeRepair is a seam. What landed is then unknown, and saying so is the only
         // honest outcome; guessing would be worse. A throw must also not escape a click listener.
         applying = false;
-        outcomes.set(id, { kind: 'threw' });
+        outcomes.set(id, { kind: 'threw', said });
         if (!isCurrent()) return;
-        paintOutcome(id, said, outcomes.get(id));
+        paintOutcome(id, outcomes.get(id));
         return;
       }
       applying = false;
@@ -423,9 +433,9 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
       // that cannot be drawn now is deferred to the next visit to this screen, never dropped. It is
       // the only record that these writes happened, because nothing here is retried and the planner
       // was not told.
-      outcomes.set(id, { kind: 'result', result });
+      outcomes.set(id, { kind: 'result', result, said });
       if (!isCurrent()) return;
-      paintOutcome(id, said, outcomes.get(id));
+      paintOutcome(id, outcomes.get(id));
     };
 
     const paintPreview = () => {

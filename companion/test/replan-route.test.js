@@ -14,6 +14,36 @@ const tasks = [
 ];
 const client = { listProjects: async () => [{ id: 'p1', name: 'Meals' }], listTasks: async () => tasks, listSections: async () => [{ id: 's1', name: 'Dinner' }] };
 
+// A fake Todoist whose `listTasks` reflects the writes, as the real one does. Every other client in
+// this file hands back the same static array for ever, which is why a defect on the README's own
+// first-real-write path survived six tests about that path: a hold clears the dish's due date, the
+// week model drops any task with no `due`, so the refetched week no longer contains the meal the
+// report belongs to. The due date is built from parts, never formatted off a full datetime.
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function liveTodoist(seed = tasks, { refuse = () => false } = {}) {
+  const live = seed.map((t) => ({ ...t }));
+  const calls = [];
+  return {
+    client: {
+      listProjects: async () => [{ id: 'p1', name: 'Meals' }],
+      listSections: async () => [{ id: 's1', name: 'Dinner' }],
+      listTasks: async () => live.map((t) => ({ ...t })),
+    },
+    createWriter: () => ({
+      setDueDate: async (a) => {
+        calls.push(a);
+        if (refuse(a, calls.length)) return { ok: false, reason: 'rejected' };
+        const t = live.find((x) => x.id === a.taskId);
+        if (!t) return { ok: false, reason: 'rejected' };
+        t.due = a.date === null ? null : due(isoDay(a.date));
+        return { ok: true };
+      },
+    }),
+    live,
+    calls,
+  };
+}
+
 function setup({ token = 'tok', client: c = client, proposeRepair, createWriter } = {}) {
   const root = document.createElement('div');
   // No write capability is stored, and these tests do not need one: the shell refuses by handing
@@ -207,8 +237,8 @@ describe('replan route', () => {
   // first-real-write procedure instructs that switch at step 2 ("Confirm it in the Todoist app").
   describe('the outcome of a run', () => {
     test('survives a foreground return, with no live Approve', async () => {
-      let n = 0;
-      const s = setup({ createWriter: () => ({ setDueDate: async () => (++n === 2 ? { ok: false, reason: 'rejected' } : { ok: true }) }) });
+      const t = liveTodoist(tasks, { refuse: (a, n) => n === 2 });
+      const s = setup({ client: t.client, createWriter: t.createWriter });
       await s.shell.go('replan/tue');
       s.root.querySelector('[data-approve]').click();
       await tick();
@@ -219,15 +249,55 @@ describe('replan route', () => {
       expect(s.root.querySelector('[data-approve]')).toBeNull();
     });
 
+    // The README's step 1 is a hold-only run and its step 2 is this app switch. A hold clears the
+    // dish's due date, and week.js keeps only tasks that have one, so on the refetched week the meal
+    // is simply gone -- which used to reach showMissingMeal() before the kept outcome was ever
+    // looked at, and the only record of the writes was replaced by "That meal is not in this
+    // week's plan."
+    test('survives the app switch the README asks for, even though the hold took the dish out of the week', async () => {
+      const t = liveTodoist();
+      const s = setup({ client: t.client, createWriter: t.createWriter });
+      await s.shell.go('replan/wed'); // nothing depends on Wednesday, so the repair is a hold and nothing else
+      expect(s.root.querySelector('[data-hold]')).not.toBeNull();
+      expect(s.root.querySelector('[data-change]')).toBeNull();
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Flatbread Night/);
+      await s.shell.go('replan/wed'); // what a visibilitychange does
+      expect(t.live.find((x) => x.id === 'wed').due).toBeNull(); // the week really did lose the dish
+      expect(s.root.textContent).not.toMatch(/not in this week/i);
+      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Flatbread Night/);
+      // The heading still names the dish: it is carried on the kept outcome, because the meal it
+      // was read from is no longer in the week to read it from again.
+      expect(s.root.querySelector('[data-said]').textContent).toMatch(/Flatbread Night/);
+      expect(s.root.querySelector('[data-approve]')).toBeNull();
+    });
+
+    // The other early return in front of the kept outcome: a week that cannot be read at all. The
+    // report is the only record of the writes, so an unreadable week must not paint over it either.
+    test('survives a week that cannot be read after the run', async () => {
+      const t = liveTodoist();
+      let gone = false;
+      const client = { ...t.client, listProjects: async () => (gone ? [] : [{ id: 'p1', name: 'Meals' }]) };
+      const s = setup({ client, createWriter: t.createWriter });
+      await s.shell.go('replan/wed');
+      s.root.querySelector('[data-approve]').click();
+      await tick();
+      gone = true; // the Meals project is no longer found
+      await s.shell.go('replan/wed');
+      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Flatbread Night/);
+      expect(s.root.querySelector('[data-approve]')).toBeNull();
+    });
+
     test('is not re-applied by the repaint, so no second set of writes is issued', async () => {
-      const calls = [];
-      const s = setup({ createWriter: () => ({ setDueDate: async (a) => { calls.push(a.taskId); return { ok: true }; } }) });
+      const t = liveTodoist();
+      const s = setup({ client: t.client, createWriter: t.createWriter });
       await s.shell.go('replan/tue');
       s.root.querySelector('[data-approve]').click();
       await tick();
       await s.shell.go('replan/tue');
       await tick();
-      expect(calls).toEqual(['tue', 'wed']);
+      expect(t.calls.map((c) => c.taskId)).toEqual(['tue', 'wed']);
     });
 
     test('is deferred rather than destroyed when the route changed under it', async () => {
