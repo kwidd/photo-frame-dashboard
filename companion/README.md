@@ -54,14 +54,27 @@ re-dates what is already there.
 One dinner did not happen. This feature works out the mechanical consequence and, with
 the capability above turned on, applies it to the dates in `Meals`.
 
-**What it decides.** From the recipe text it already parses, it knows which later dinners
-depend on this one — a dish cooked double for Thursday, a remix of tonight's leftovers —
-and it follows those links onwards, not just one step. It then works out where each
-affected dish slides to, which other dinner that displaces, and which dinners end up with
-no night at all: nothing is ever dated outside the current Monday–Sunday week, so a dish
-that would have to slide past Sunday loses its night instead of landing in next week.
+**What it decides.** It reads the chain wording in the recipe text it already parses — a
+`Makes:` line for a dish cooked double, a `Uses leftovers from:` line for a remix — works
+out which later dinner each line points at, and follows those links onwards, not just one
+step. It then works out where each affected dish slides to, which other dinner that
+displaces, and which dinners end up with no night at all: nothing is ever dated outside the
+current Monday–Sunday week, so a dish that would have to slide past Sunday loses its night
+instead of landing in next week.
 
-The preview names three checks, and says for each whether it held:
+**It says when it could not read a chain line.** Matching a line to a night is wording
+matching, and it can fail: a `Makes:` line naming a day with no dinner on it, or a dish
+whose title it cannot find. A line it cannot place is not a link it follows, so the dish
+that depends on it would not be slid — and *Every chain still has its source cooked first*
+would tick, because there is no link for it to check. The preview therefore names those
+dinners, says it could not tell which night the line means, and tells you to check them by
+hand. Do not read a preview with that notice on it as a complete account of the week's
+chains.
+
+The preview names three checks, and says for each whether it held. They are headed
+**Checked by the app**, and only checks the app worked out itself are listed there: if a
+plan ever arrives with checks of its own (the Worker's repair is a seam this app already
+has), they are shown separately under *Not checked by the app*.
 
 - *Every chain still has its source cooked first* — the dish you cook double is never
   moved to after the meal that eats the leftovers.

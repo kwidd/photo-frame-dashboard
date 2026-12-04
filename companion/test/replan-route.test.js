@@ -286,6 +286,29 @@ describe('replan route', () => {
   // The README claims "the only task ids it is ever handed are this week's dinners, so nothing in
   // the `Grocery List` project is written to by any path". proposeRepair is a seam, so that is only
   // true if the shell enforces it rather than trusting whatever came back through the seam.
+  // A Makes line the parser read but the chain resolver could not place contributes no edge, so the
+  // repair cannot follow it and the preview must not imply it did.
+  describe('a chain line that could not be placed', () => {
+    // Saturday has no dinner in this week, so the Makes line names a night that is not there.
+    const dangling = FIXTURES.cooksDouble.replace('Thursday’s pie', 'Saturday’s pie');
+    const danglingTasks = [{ ...tasks[0], description: dangling }, tasks[2]];
+    const danglingClient = { ...client, listTasks: async () => danglingTasks };
+
+    test('is named in the preview, with the dish it is on', async () => {
+      const s = setup({ client: danglingClient });
+      await s.shell.go('replan/tue');
+      const panel = s.root.querySelector('[data-unresolved]');
+      expect(panel.textContent).toMatch(/Harbour Bean Tray/);
+      expect(panel.textContent).toMatch(/could not tell which night/i);
+    });
+
+    test('a week whose lines all resolve says nothing of the kind', async () => {
+      const s = setup();
+      await s.shell.go('replan/tue');
+      expect(s.root.querySelector('[data-unresolved]')).toBeNull();
+    });
+  });
+
   // Provenance is decided by which function the shell called, not by a field on the data, so a
   // repair arriving through the seam cannot assert its own verification.
   describe('which checks are shown as machine-verified', () => {

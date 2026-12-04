@@ -1,6 +1,7 @@
 // Derives dependency edges between the week's meals from recipe chain lines, and reports which
 // edges a change would break. Never throws. Targets are matched by day reference, then by title (interim inference);
-// an unmatched target yields no edge, silently.
+// an unmatched target yields no edge, silently -- `unresolvedChainLines` below is how a caller
+// finds out which lines those were, so a screen is never silent about a link it did not follow.
 
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'long' });
 
@@ -121,6 +122,37 @@ export function chainEdges(meals) {
     }
   }
   return edges;
+}
+
+// The chain lines this module could NOT resolve, which is the other half of what chainEdges knows
+// and used to throw away. An unmatched target yields no edge, silently, so a repair never follows
+// that link: the dependent is not slid, nothing displaces anything, and "Every chain still has its
+// source cooked first" passes with a tick because there is no edge to check. That is the spec's
+// named anti-goal -- "shuffling a night without noticing that a later night depended on it, leaving
+// a recipe pointing at food that was never cooked" -- so a screen that offers to re-date the week
+// has to be able to say which lines it did not understand.
+//
+// Asked here rather than inferred from the edges, because this is the only place that knows whether
+// a particular line resolved: chainEdges emits one edge per pair, so a source and its dependent
+// naming each other -- what the real recipes do -- produce a single edge between them, and counting
+// edges by kind would report the second line as unfollowed when it resolved perfectly.
+//
+// Each entry is { mealId, title, kind: 'cooks-double' | 'remix', line }, where `line` is the recipe
+// text itself, so a preview can quote what it could not place. Never throws.
+export function unresolvedChainLines(meals) {
+  const list = usable(meals);
+  const out = [];
+  for (const m of list) {
+    const r = m.recipe;
+    if (!r || typeof r !== 'object') continue;
+    if (typeof r.makes === 'string' && !nearest(list, m, r.makes, 1)) {
+      out.push({ mealId: m.id, title: m.title, kind: 'cooks-double', line: r.makes });
+    }
+    if (typeof r.usesLeftoversFrom === 'string' && !nearest(list, m, r.usesLeftoversFrom, -1)) {
+      out.push({ mealId: m.id, title: m.title, kind: 'remix', line: r.usesLeftoversFrom });
+    }
+  }
+  return out;
 }
 
 // Edges that no longer hold when `changedId` is removed or moved. The new date of a move is not

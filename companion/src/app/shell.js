@@ -11,6 +11,7 @@ import { renderShop } from '../views/shop.js';
 import { renderReplan } from '../views/replan.js';
 import { renderApplied } from '../views/applied.js';
 import { renderSettings } from '../views/settings.js';
+import { unresolvedChainLines } from '../recipe/chain.js';
 import { repairFor } from '../replan/repair.js';
 import { deltaFor } from '../replan/delta.js';
 import { applyRepair } from '../replan/apply.js';
@@ -369,6 +370,12 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
     }
     let delta;
     try { delta = deltaFor({ repair, tasks: grocery.tasks, meals: datableMeals(week), queue }); } catch { delta = undefined; }
+    // Chain lines the resolver could not place. Computed from the week rather than taken from the
+    // repair, so it is said whoever proposed the repair: a line that resolves to nothing yields no
+    // edge, so no repair can follow it, and a preview that said nothing would imply the chain was
+    // fully understood -- the spec's named anti-goal.
+    let unresolved;
+    try { unresolved = unresolvedChainLines(meals); } catch { unresolved = []; }
     // The capability becomes the writer's `enabled` here and nowhere else, so with it off setDueDate
     // makes no request of any kind. Nothing on this screen can turn it on. It is read again at the
     // tap, below, because the screen can outlive the answer it was painted with.
@@ -420,7 +427,7 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
 
     const paintPreview = () => {
       renderReplan(view, {
-        repair, delta, said, applying,
+        repair, delta, said, applying, unresolved,
         onApprove: approve,
         onDiscard: () => { window.location.hash = '#week'; },
       });

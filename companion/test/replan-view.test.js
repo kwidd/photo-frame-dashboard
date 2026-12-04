@@ -187,6 +187,50 @@ describe('renderReplan', () => {
     });
   });
 
+  // A chain line the app could not place contributes no edge, so the repair never follows it and
+  // the source-first check ticks because it has nothing to look at. The preview has to say so, or
+  // it implies it understood a chain it did not.
+  describe('chain lines the app could not follow', () => {
+    const UNRESOLVED = [
+      { mealId: 'u1', title: 'Lentil stew', kind: 'cooks-double', line: 'Stew pasties on Friday' },
+      { mealId: 'u2', title: 'Tuna salad', kind: 'remix', line: 'Beef goulash' },
+    ];
+
+    test('each one is named, with what its recipe claims', () => {
+      renderReplan(el, { repair: R, delta: DELTA, said: 'x', unresolved: UNRESOLVED });
+      const panel = el.querySelector('[data-unresolved]').textContent;
+      expect(panel).toMatch(/Lentil stew/);
+      expect(panel).toMatch(/cooks double/i);
+      expect(panel).toMatch(/Tuna salad/);
+      expect(panel).toMatch(/leftovers/i);
+      expect(panel).toMatch(/not followed|could not/i);
+    });
+
+    test('and the consequence is stated, not just the fact', () => {
+      renderReplan(el, { repair: R, delta: DELTA, said: 'x', unresolved: UNRESOLVED });
+      expect(el.querySelector('[data-unresolved]').textContent).toMatch(/depend/i);
+    });
+
+    test('nothing is said when every line resolved', () => {
+      for (const unresolved of [undefined, [], null, 'x', [null]]) {
+        renderReplan(el, { repair: R, delta: DELTA, said: 'x', unresolved });
+        expect(el.querySelector('[data-unresolved]')).toBeNull();
+      }
+    });
+
+    test('a repair that cannot be applied still says which lines were not followed', () => {
+      renderReplan(el, { repair: { ...R, ok: false, problems: ['nope'] }, delta: DELTA, said: 'x', unresolved: UNRESOLVED });
+      expect(el.querySelector('[data-unresolved]')).not.toBeNull();
+    });
+
+    test('the recipe text is escaped, like everything else from Todoist', () => {
+      renderReplan(el, { repair: R, delta: DELTA, said: 'x', unresolved: [{ mealId: 'u', title: '<img src=x onerror=alert(1)>', kind: 'cooks-double', line: '<b>x</b>' }] });
+      expect(el.querySelector('img')).toBeNull();
+      expect(el.querySelector('[data-unresolved] b')).toBeNull();
+      expect(el.querySelector('[data-unresolved]').textContent).toMatch(/<img src=x/);
+    });
+  });
+
   test('the controls call their handlers', () => {
     const onApprove = vi.fn(); const onDiscard = vi.fn();
     renderReplan(el, { repair: R, delta: DELTA, said: 'x', onApprove, onDiscard });

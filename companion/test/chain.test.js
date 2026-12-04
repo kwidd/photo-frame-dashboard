@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { chainEdges, brokenBy } from '../src/recipe/chain.js';
+import { chainEdges, brokenBy, unresolvedChainLines } from '../src/recipe/chain.js';
 
 const meal = (id, title, date, recipe) => ({ id, title, date: new Date(date), recipe });
 const recipe = (fields) => ({ makes: null, usesLeftoversFrom: null, ...fields });
@@ -184,5 +184,54 @@ describe('brokenBy', () => {
 
   test('removing a night nothing depends on reports nothing broken', () => {
     expect(brokenBy(MEALS, 'm2', 'removed')).toEqual([]);
+  });
+});
+
+// An unmatched target yields no edge, silently, so a dinner whose Makes or Uses line resolves to
+// nothing contributes nothing to a repair: the dependent is never slid, and the source-first check
+// passes with a tick because it has no edge to look at. That is the spec's named anti-goal --
+// "leaving a recipe pointing at food that was never cooked" -- so the preview has to be able to
+// name those dinners rather than imply the chain was fully understood.
+describe('unresolvedChainLines', () => {
+  test('names a Makes line that resolves to nothing', () => {
+    const out = unresolvedChainLines(MEALS_MISSING_TARGET);
+    expect(out.filter((u) => u.kind === 'cooks-double').map((u) => u.mealId)).toEqual(['a1']);
+  });
+
+  test('names a Uses-leftovers-from line that resolves to nothing', () => {
+    const out = unresolvedChainLines(MEALS_MISSING_TARGET);
+    expect(out.filter((u) => u.kind === 'remix').map((u) => u.mealId)).toEqual(['a2']);
+  });
+
+  test('carries the title and the line itself, for a preview to quote', () => {
+    const [first] = unresolvedChainLines([MEALS_MISSING_TARGET[0]]);
+    expect(first.title).toBe('Lentil stew');
+    expect(first.line).toBe('Stew pasties on Friday');
+  });
+
+  test('says nothing about lines that did resolve', () => {
+    expect(unresolvedChainLines(MEALS)).toEqual([]);
+  });
+
+  // The pair the real recipes produce: a Makes line on the source AND a Uses line on the dependent,
+  // naming each other. chainEdges emits one edge for the pair, so a check that looked for an edge
+  // of each kind would report the second line as unfollowed when it resolved perfectly.
+  test('a mutually-named pair is resolved in both directions, not reported once', () => {
+    const pair = [
+      meal('p1', 'Bean tray', '2026-12-01T12:00:00', recipe({ makes: 'beans for Wednesday' })),
+      meal('p2', 'Bean pie', '2026-12-02T12:00:00', recipe({ usesLeftoversFrom: 'Bean tray' })),
+    ];
+    expect(chainEdges(pair).length).toBe(1);
+    expect(unresolvedChainLines(pair)).toEqual([]);
+  });
+
+  test('a meal with no recipe, or no chain line, is not reported', () => {
+    expect(unresolvedChainLines([MEALS[1], MEALS[3]])).toEqual([]);
+  });
+
+  test('nothing throws on hostile input', () => {
+    for (const bad of [undefined, null, 'x', [null], [{}], [{ recipe: { makes: 5 } }], [{ id: 'a', date: new Date(NaN), recipe: { makes: 'x' } }]]) {
+      expect(() => unresolvedChainLines(bad)).not.toThrow();
+    }
   });
 });

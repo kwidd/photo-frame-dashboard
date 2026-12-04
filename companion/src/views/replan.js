@@ -22,7 +22,7 @@ function bucket([id, field, heading, note], delta) {
 }
 
 export function renderReplan(container, opts) {
-  const { repair, delta, said, onApprove, onDiscard, applying = false } = opts && typeof opts === 'object' ? opts : {};
+  const { repair, delta, said, onApprove, onDiscard, applying = false, unresolved } = opts && typeof opts === 'object' ? opts : {};
   const r = repair && typeof repair === 'object' ? repair : {};
   const ok = r.ok === true;
   const moves = list(r.moves).filter((m) => m && typeof m === 'object');
@@ -66,6 +66,17 @@ export function renderReplan(container, opts) {
     ? `<div class="banner banner-error replan-problems" data-problems role="alert"><p>This cannot be applied.</p><ul>${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`
     : (ok ? '' : '<div class="banner banner-error replan-problems" data-problems role="alert"><p>This cannot be applied.</p></div>');
 
+  // Chain lines the app could not place. One of these contributes no edge at all, so the repair
+  // never follows it, nothing is slid for it, and "Every chain still has its source cooked first"
+  // ticks because it has no edge to look at. Saying nothing here would let the preview imply it
+  // understood a chain it did not -- the spec's named anti-goal, "leaving a recipe pointing at food
+  // that was never cooked". Shown whether or not the repair can be applied: it is a fact about the
+  // week's recipes, not about this proposal.
+  const unfollowed = list(unresolved).filter((u) => u && typeof u === 'object');
+  const unresolvedPanel = unfollowed.length
+    ? `<section class="banner banner-warn replan-unresolved" data-unresolved role="status"><h2>Chain lines the app could not follow</h2><p>So if a later dinner depends on one of these, this plan has not accounted for it. Check these nights by hand.</p><ul>${unfollowed.map((u) => `<li>${esc(u.title)} says it ${u.kind === 'remix' ? 'uses leftovers from an earlier night' : 'cooks double'}${u.line ? ` (\u201c${esc(u.line)}\u201d)` : ''}, but the app could not tell which night that means, so it was not followed.</li>`).join('')}</ul></section>`
+    : '';
+
   const approve = ok
     ? `<button type="button" class="replan-approve" data-approve${applying ? ' disabled' : ''}>${applying ? 'Applying…' : 'Apply these changes'}</button>`
     : '';
@@ -80,7 +91,7 @@ export function renderReplan(container, opts) {
   // nothing" is a promise, and once the writes are issued it is one this screen cannot keep -- a tap
   // mid-run would leave the owner told nothing changed while the shared list is edited anyway. The
   // run reports itself when it finishes, so the only thing lost here is a false claim.
-  container.innerHTML = `<div class="replan"><h1 class="replan-said" data-said>${esc(said)}</h1><p class="replan-reason" data-reason>${reason}</p>${problemBox}${outcome}${checksPanel}<div class="replan-actions">${approve}<button type="button" class="replan-discard" data-discard${applying ? ' disabled' : ''}>Discard, change nothing</button></div></div>`;
+  container.innerHTML = `<div class="replan"><h1 class="replan-said" data-said>${esc(said)}</h1><p class="replan-reason" data-reason>${reason}</p>${problemBox}${outcome}${checksPanel}${unresolvedPanel}<div class="replan-actions">${approve}<button type="button" class="replan-discard" data-discard${applying ? ' disabled' : ''}>Discard, change nothing</button></div></div>`;
 
   const approveEl = container.querySelector('[data-approve]');
   if (approveEl) approveEl.addEventListener('click', () => { if (!applying && typeof onApprove === 'function') onApprove(); });
