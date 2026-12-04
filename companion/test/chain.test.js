@@ -53,7 +53,11 @@ describe('chainEdges', () => {
 });
 
 // Shapes of real chain lines: Makes is prose with a day reference, not a dish name; Uses carries
-// the source dish's long title. All dishes here are invented.
+// the source dish's long title. Every dish AND every line here is invented. This repository is
+// public and the recipes are one household's, so these reproduce the grammar the parser has to
+// cope with -- a multi-clause count line carrying a day reference and a trailing clause that names
+// no night, and a line that is nothing but a count of helpings -- and never the household's own
+// words. The difficulty is in the shape, not in the vocabulary.
 describe('chainEdges: real sentence shapes', () => {
   const WEEK = [
     meal('r1', 'Saffron lamb', '2026-12-01T12:00:00', recipe({ makes: '2 dinners tonight + extra for Thursday\'s lunch + two small servings' })),

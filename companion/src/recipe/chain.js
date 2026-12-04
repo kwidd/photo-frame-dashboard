@@ -52,7 +52,11 @@ function nearestBy(meals, from, dir, accept) {
   return best && best.meal;
 }
 
-// Connectives and recipe boilerplate that say nothing about which dish a chain line names.
+// Connectives and recipe boilerplate that say nothing about which dish a chain line names. This
+// repository is public and the recipes are one household's, so no word here may describe an eater:
+// a list tuned to a household's own vocabulary says who eats there. Counts, helpings and
+// connectives only. Dropping a word costs nothing but a little scoring noise in byOverlap -- it is
+// never a word a dish is named after -- and the yield-statement test below reads none of this list.
 const STOPWORDS = new Set([
   'the', 'and', 'with', 'for', 'from', 'leftovers', 'leftover', 'remix', 'dinners', 'dinner', 'adult',
   'adults', 'tonight', 'tomorrow', 'portion', 'portions', 'two', 'one', 'makes', 'uses',
