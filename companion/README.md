@@ -126,6 +126,11 @@ documented field. If a hold fails, the app reports that dish as not changed and 
 nothing else about it — but you should know, before turning the toggle on, that this half
 of the feature is unproven.
 
+There is partial evidence. On 2026-12-08, `due_string: 'no date'` sent through the Todoist
+connector to a scratch task with a plain date cleared the date and left the title as it was.
+That connector is not this app's endpoint and may translate the value on the way, and no
+recurring task was tried, so the supervised first write below still stands.
+
 **So the first real write is done deliberately, with the owner watching**, in this order,
 stopping at the first surprise:
 
