@@ -101,6 +101,10 @@ export function createWriter({ token, fetchImpl = globalThis.fetch, enabled = fa
         // docs. It is a real Todoist natural-language value but an undocumented one here. The
         // documented alternative is POST /api/v1/sync with an item_update command whose `due` is an
         // Object. Confirm with a supervised write before relying on this.
+        // Partial evidence (2026-12-08): through the Todoist MCP connector, not this endpoint,
+        // due_string "no date" on a scratch task with a plain date cleared the date and left the
+        // title alone. The connector may translate the value, so the raw call stays unverified, and
+        // nothing was tried on a recurring task.
         body = { due_string: 'no date' };
       } else if (date instanceof Date && !Number.isNaN(date.getTime())) {
         body = { due_date: formatLocalDay(date) };
