@@ -9,15 +9,16 @@
 // first, so an interrupted run leaves dishes dated.
 //
 // `out` gets no write of its own. The changed night's dish is always in `moves` or in `holds`
-// already (held when nothing depends on it, or when its slide would land past the last day of the
-// week), and `out` is only the statement that the night is now empty.
+// already (held when no cooking night is left for it this week), and `out` is only the statement
+// that the night is now empty.
 
 // The only thing taken from the writer's module is the name of its refusal, so that "the guard is
 // off" is spelled the same in both places. Still no HTTP of any kind known here.
 import { DISABLED } from '../todoist/write.js';
 
-// The Worker endpoint for the revised plan does not exist yet. That is the spec's own defined state,
-// not a silent gap: the Todoist change stands and the app says the planner has not been told.
+// No endpoint for the revised plan exists. That is a defined state, not a silent gap: the Todoist
+// change stands, and the app tells the person to run /meal-change sync on the Mac, which reads the
+// change back out of Todoist and records it as a revision of the week's plan.
 const noEndpoint = async () => ({ ok: false, reason: 'no-endpoint' });
 
 // The second write happens after every Todoist write has landed, so a hung one hangs the whole run

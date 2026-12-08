@@ -17,9 +17,9 @@ const mem = (seed) => {
   };
 };
 const due = (d) => ({ date: d });
-// Week Mon 2026-11-30 .. Sun 2026-12-06; today is Tuesday 2026-12-01. Tuesday's tray is cooked
-// double for Thursday's pie, so skipping Tuesday slides the tray to Wednesday and Wednesday's own
-// dinner loses its date: one move, then one hold.
+// Week Mon 2026-11-30 .. Sun 2026-12-06; today is Tuesday 2026-12-01. Skipping Tuesday shifts the
+// tray to Wednesday and Wednesday's dinner to Thursday, and Thursday's pie, the last dinner of the
+// week, loses its date: two moves, then one hold.
 const tasks = [
   { id: 'tue', content: 'Harbour Bean Tray', description: FIXTURES.cooksDouble, due: due('2026-12-01'), section_id: 's1' },
   { id: 'thu', content: 'Thursday Bean Pie', description: FIXTURES.remix, due: due('2026-12-03'), section_id: 's1' },
@@ -214,7 +214,7 @@ describe('the write capability switch', () => {
   // The other half of the guard, and the only test that proves the shell actually hands the stored
   // value to the writer: with the switch on, the shipped writer issues the shipped requests.
   test('with the toggle on, an approved repair really does issue the Todoist writes', async () => {
-    const current = { tue: '2026-12-01', wed: '2026-12-02' };
+    const current = { tue: '2026-12-01', wed: '2026-12-02', thu: '2026-12-03' };
     const posts = [];
     const fetchImpl = async (url, init) => {
       const id = String(url).split('/tasks/')[1];
@@ -226,12 +226,13 @@ describe('the write capability switch', () => {
     await s.shell.go('replan/tue');
     s.root.querySelector('[data-approve]').click();
     await tick();
-    // Moves before holds: the tray slides to Wednesday, and Wednesday's own dinner loses its date.
+    // Moves before holds: two dinners shift a night, then the last one loses its date.
     expect(posts).toEqual([
       { id: 'tue', body: { due_date: '2026-12-02' } },
-      { id: 'wed', body: { due_string: 'no date' } },
+      { id: 'wed', body: { due_date: '2026-12-03' } },
+      { id: 'thu', body: { due_string: 'no date' } },
     ]);
-    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night/);
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night, Thursday Bean Pie/);
     expect(s.root.querySelector('[data-nothing-changed]')).toBeNull();
   });
 
@@ -255,7 +256,7 @@ describe('the write capability switch', () => {
   // is Approve tapped. The permission exists when it is spent, so the run must happen -- and the
   // screen must not tell them to go and turn on a toggle they have just turned on.
   test('a capability granted behind a painted preview is honoured by it', async () => {
-    const current = { tue: '2026-12-01', wed: '2026-12-02' };
+    const current = { tue: '2026-12-01', wed: '2026-12-02', thu: '2026-12-03' };
     const posts = [];
     const fetchImpl = async (url, init) => {
       const id = String(url).split('/tasks/')[1];
@@ -268,8 +269,8 @@ describe('the write capability switch', () => {
     s.cache.store[WRITES_KEY] = true; // ticked in the other view, after this screen was drawn
     s.root.querySelector('[data-approve]').click();
     await tick();
-    expect(posts.map((p) => p.id)).toEqual(['tue', 'wed']);
-    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night/);
+    expect(posts.map((p) => p.id)).toEqual(['tue', 'wed', 'thu']);
+    expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night, Thursday Bean Pie/);
     expect(s.root.querySelector('[data-nothing-changed]')).toBeNull();
     expect(s.root.textContent).not.toMatch(/not allowed to change/i);
   });

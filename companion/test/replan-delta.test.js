@@ -6,12 +6,13 @@ const D = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y
 const dinner = (id, title, date, makes = null, usesLeftoversFrom = null) =>
   ({ id, title, content: title, date: D(date), recipe: { makes, usesLeftoversFrom }, sectionName: 'Dinner' });
 
-// today = Tue 2026-12-01. Skipping Tuesday slides the Tue/Wed pair a day later and holds Thursday.
+// today = Tue 2026-12-01. Skipping Tuesday shifts Tuesday and Wednesday a night later, and Thursday,
+// the last dinner, loses its night. Monday is already past, so it is untouched.
 const WEEK = [
+  dinner('mon', 'Mushroom pasta', '2026-11-30'),
   dinner('tue', 'Tikka cook', '2026-12-01', 'Makes two dinners: tonight plus Wednesday'),
   dinner('wed', 'Tikka stew', '2026-12-02', null, 'Tikka cook'),
   dinner('thu', 'Sheet pan salmon', '2026-12-03'),
-  dinner('fri', 'Mushroom pasta', '2026-12-04'),
 ];
 const R = repairFor({ meals: WEEK, changedId: 'tue', today: D('2026-12-01') });
 
@@ -19,8 +20,8 @@ const task = (id, content, forIds) => ({ id, content, description: forIds ? `for
 const TASKS = [
   task('gChicken', 'Chicken thighs', 'tue'),
   task('gBeef', 'Salmon fillets', 'thu'),
-  task('gPasta', 'Mushrooms', 'fri'),
-  task('gBoth', 'Yoghurt', 'thu, fri'),
+  task('gPasta', 'Mushrooms', 'mon'),
+  task('gBoth', 'Yoghurt', 'thu, mon'),
 ];
 const none = { has: () => false };
 const all = (d) => [...d.stillNeeded, ...d.strandedBought, ...d.movedLater].map((i) => i.id);

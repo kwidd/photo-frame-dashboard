@@ -81,7 +81,10 @@ export function renderApplied(container, opts) {
     say('banner banner-warn', 'data-plan-unpublished', 'status', r.planReason === 'timeout'
       // The second write was sent too, so the same rule applies to it: we do not know.
       ? 'We did not hear back from the planner, so it may or may not know about this yet. The Todoist change stands.'
-      : 'The planner has not been updated, so next week’s plan does not know about this yet. The Todoist change stands.');
+      // No endpoint carries the change to the planner. The Mac's /meal-change sync reads it back out
+      // of Todoist and writes it up as a revision of the week's plan; until then the plan files do
+      // not know about it, and the Friday run will stop and ask for that sync first.
+      : 'The Todoist change stands. To record it in the week’s plan, run /meal-change sync on the Mac. Until then next week’s plan does not know about it.');
   }
 
   const back = document.createElement('button');

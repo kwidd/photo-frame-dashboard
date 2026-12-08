@@ -13,11 +13,11 @@ const draw = (result, said = 'Harbour Bean Tray is not happening') => {
 };
 
 describe('the applied-repair screen', () => {
-  test('names what landed, and says the planner has not been told', () => {
+  test('names what landed, and says to run the Mac sync to record it', () => {
     const el = draw(outcome({ applied: [entry('tue', 'Harbour Bean Tray', D('2026-12-02')), entry('wed', 'Flatbread Night')], planReason: 'no-endpoint' }));
     expect(el.querySelector('[data-said]').textContent).toBe('Harbour Bean Tray is not happening');
     expect(el.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray, Flatbread Night/);
-    expect(el.querySelector('[data-plan-unpublished]').textContent).toMatch(/planner has not been updated/i);
+    expect(el.querySelector('[data-plan-unpublished]').textContent).toMatch(/run \/meal-change sync on the Mac/i);
   });
 
   test('a published plan says nothing about the planner at all', () => {

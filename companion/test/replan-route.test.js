@@ -123,8 +123,8 @@ describe('replan route', () => {
     expect(s.root.textContent).toMatch(/not in this week/i);
   });
 
-  // The fixture week chains Tuesday's tray to Thursday's pie, so skipping Tuesday slides the tray to
-  // Wednesday and that displaces Wednesday's own dinner, which loses its date.
+  // Skipping Tuesday shifts every dinner a night later: the tray to Wednesday, Wednesday's dinner to
+  // Thursday, and Thursday's pie, the last dinner of the week, loses its date.
   test('approving sends the repair through the injected writer, moves before holds', async () => {
     const calls = [];
     let built = 0;
@@ -133,17 +133,17 @@ describe('replan route', () => {
     expect(built).toBe(1);
     s.root.querySelector('[data-approve]').click();
     await tick();
-    expect(calls.map((c) => c.taskId)).toEqual(['tue', 'wed']);
-    expect(calls.map((c) => (c.date === null ? 'clear' : 'set'))).toEqual(['set', 'clear']);
+    expect(calls.map((c) => c.taskId)).toEqual(['tue', 'wed', 'thu']);
+    expect(calls.map((c) => (c.date === null ? 'clear' : 'set'))).toEqual(['set', 'set', 'clear']);
     expect(calls.every((c) => c.expectedDate instanceof Date)).toBe(true);
   });
 
-  test('after applying, the screen says the planner has not been told', async () => {
+  test('after applying, the screen says to run the Mac sync to record it', async () => {
     const s = setup({ createWriter: () => ({ setDueDate: async () => ({ ok: true }) }) });
     await s.shell.go('replan/tue');
     s.root.querySelector('[data-approve]').click();
     await tick();
-    expect(s.root.textContent).toMatch(/planner has not been updated/i);
+    expect(s.root.textContent).toMatch(/run \/meal-change sync on the Mac/i);
     expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Harbour Bean Tray/);
     expect(s.root.querySelector('[data-approve]')).toBeNull(); // the proposal is no longer a proposal
   });
@@ -155,7 +155,7 @@ describe('replan route', () => {
     await tick();
     expect(s.root.querySelector('[data-nothing-changed]').textContent).toMatch(/not allowed to change/i);
     expect(s.root.querySelector('[data-failed]')).toBeNull();
-    expect(s.root.textContent).not.toMatch(/planner has not been updated/i);
+    expect(s.root.textContent).not.toMatch(/run \/meal-change sync on the Mac/i);
   });
 
   test('a half-applied repair names both what landed and what did not', async () => {
@@ -179,7 +179,7 @@ describe('replan route', () => {
     approve.click();
     release();
     await tick();
-    expect(calls.map((c) => c.taskId)).toEqual(['tue', 'wed']);
+    expect(calls.map((c) => c.taskId)).toEqual(['tue', 'wed', 'thu']);
   });
 
   test('a run where every write collided does not claim that a Todoist change stands', async () => {
@@ -257,19 +257,19 @@ describe('replan route', () => {
     test('survives the app switch the README asks for, even though the hold took the dish out of the week', async () => {
       const t = liveTodoist();
       const s = setup({ client: t.client, createWriter: t.createWriter });
-      await s.shell.go('replan/wed'); // nothing depends on Wednesday, so the repair is a hold and nothing else
+      await s.shell.go('replan/thu'); // the last dinner of the week, so the repair is a hold and nothing else
       expect(s.root.querySelector('[data-hold]')).not.toBeNull();
       expect(s.root.querySelector('[data-change]')).toBeNull();
       s.root.querySelector('[data-approve]').click();
       await tick();
-      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Flatbread Night/);
-      await s.shell.go('replan/wed'); // what a visibilitychange does
-      expect(t.live.find((x) => x.id === 'wed').due).toBeNull(); // the week really did lose the dish
+      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Thursday Bean Pie/);
+      await s.shell.go('replan/thu'); // what a visibilitychange does
+      expect(t.live.find((x) => x.id === 'thu').due).toBeNull(); // the week really did lose the dish
       expect(s.root.textContent).not.toMatch(/not in this week/i);
-      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Flatbread Night/);
+      expect(s.root.querySelector('[data-applied-list]').textContent).toMatch(/Thursday Bean Pie/);
       // The heading still names the dish: it is carried on the kept outcome, because the meal it
       // was read from is no longer in the week to read it from again.
-      expect(s.root.querySelector('[data-said]').textContent).toMatch(/Flatbread Night/);
+      expect(s.root.querySelector('[data-said]').textContent).toMatch(/Thursday Bean Pie/);
       expect(s.root.querySelector('[data-approve]')).toBeNull();
     });
 
@@ -297,7 +297,7 @@ describe('replan route', () => {
       await tick();
       await s.shell.go('replan/tue');
       await tick();
-      expect(t.calls.map((c) => c.taskId)).toEqual(['tue', 'wed']);
+      expect(t.calls.map((c) => c.taskId)).toEqual(['tue', 'wed', 'thu']);
     });
 
     test('is deferred rather than destroyed when the route changed under it', async () => {
