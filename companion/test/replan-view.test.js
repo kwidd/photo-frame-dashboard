@@ -6,7 +6,8 @@ process.env.TZ = 'America/Los_Angeles';
 afterAll(() => { if (ORIGINAL_TZ === undefined) delete process.env.TZ; else process.env.TZ = ORIGINAL_TZ; });
 const D = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 
-// today = Tue 2026-12-01; the Tuesday dinner is off, so it and its dependent slide a night.
+// today = Tue 2026-12-01; the Tuesday dinner is off, so the dinners from Tuesday on shift a night and
+// the last one loses its night.
 const R = {
   ok: true,
   out: { date: D('2026-12-01'), wasTitle: 'Tikka cook' },
@@ -14,7 +15,7 @@ const R = {
     { mealId: 'a', title: 'Tikka cook', from: D('2026-12-01'), to: D('2026-12-02') },
     { mealId: 'b', title: 'Tikka leftovers bowl', from: D('2026-12-02'), to: D('2026-12-03') },
   ],
-  holds: [{ mealId: 'h', title: 'Soup night', from: D('2026-12-03'), reason: 'Displaced by Tikka leftovers bowl moving to Thursday.' }],
+  holds: [{ mealId: 'h', title: 'Soup night', from: D('2026-12-03'), reason: 'No cooking night is left for it this week.' }],
   // `verified` is the provenance: the app re-derived this check itself. Only the in-process
   // engine's checks carry it (the shell stamps it; see test/replan-route.test.js), and only those
   // may be shown under "Checked by the app".
@@ -45,12 +46,40 @@ describe('renderReplan', () => {
 
   test('the reason the nights moved is stated', () => {
     renderReplan(el, { repair: R, delta: DELTA, said: 'x' });
-    expect(el.querySelector('[data-reason]').textContent).toMatch(/depend/i);
+    expect(el.querySelector('[data-reason]').textContent).toMatch(/next cooking night, in the same order/i);
   });
 
-  test('dependency is not claimed when only the changed dinner moves', () => {
-    renderReplan(el, { repair: { ...R, moves: R.moves.slice(0, 1) }, delta: DELTA, said: 'x' });
-    expect(el.querySelector('[data-reason]').textContent).not.toMatch(/depend/i);
+  test('a hold with nothing moving does not claim a shift', () => {
+    renderReplan(el, { repair: { ...R, moves: [] }, delta: DELTA, said: 'x' });
+    expect(el.querySelector('[data-reason]').textContent).not.toMatch(/next cooking night/i);
+    expect(el.querySelector('[data-reason]').textContent).toMatch(/taken off that night/i);
+  });
+
+  describe('fridge reminders', () => {
+    const W = ['Chicken traybake now cooks on Friday, 2 nights later. If its meat or fish is raw in the fridge, check whether it needs freezing tonight.'];
+
+    test('are shown with the changes', () => {
+      renderReplan(el, { repair: { ...R, warnings: W }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('[data-warnings]').textContent).toMatch(/Chicken traybake now cooks on Friday/);
+    });
+
+    test('are not shown for a repair that cannot be applied', () => {
+      renderReplan(el, { repair: { ...R, ok: false, problems: ['nope'], warnings: W }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('[data-warnings]')).toBeNull();
+    });
+
+    test('nothing is said when there are none, or they are malformed', () => {
+      for (const warnings of [undefined, [], null, 'x', [null, 5, '']]) {
+        renderReplan(el, { repair: { ...R, warnings }, delta: DELTA, said: 'x' });
+        expect(el.querySelector('[data-warnings]')).toBeNull();
+      }
+    });
+
+    test('are escaped, like everything else from Todoist', () => {
+      renderReplan(el, { repair: { ...R, warnings: ['<img src=x onerror=alert(1)> now cooks later'] }, delta: DELTA, said: 'x' });
+      expect(el.querySelector('img')).toBeNull();
+      expect(el.querySelector('[data-warnings]').textContent).toMatch(/<img src=x/);
+    });
   });
 
   test('the checks panel says these were machine-verified, and claims nothing else', () => {

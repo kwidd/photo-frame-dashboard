@@ -159,8 +159,8 @@ export function chainEdges(meals) {
 
 // The chain lines this module could NOT resolve, which is the other half of what chainEdges knows
 // and used to throw away. An unmatched target yields no edge, silently, so a repair never follows
-// that link: the dependent is not slid, nothing displaces anything, and "Every chain still has its
-// source cooked first" passes with a tick because there is no edge to check. That is the spec's
+// that link: the shift keeps the dinners in order, but neither the source-first check nor the
+// leftovers-window check has an edge to look at, so both pass with a tick. That is the spec's
 // named anti-goal -- "shuffling a night without noticing that a later night depended on it, leaving
 // a recipe pointing at food that was never cooked" -- so a screen that offers to re-date the week
 // has to be able to say which lines it did not understand.

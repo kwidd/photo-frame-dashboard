@@ -320,20 +320,20 @@ describe('the README', () => {
     expect(md).toMatch(/never drained/i);
   });
 
-  test('says the planner is not updated, and that clearing a date is unverified', async () => {
+  test('says how the planner learns of a change, that it is not built yet, and that clearing a date is unverified', async () => {
     const md = await read('README.md');
-    expect(md).toMatch(/planner is not updated/i);
-    expect(md).toMatch(/does not\s+exist yet/i); // the file wraps, so the claim may straddle a newline
+    expect(md).toMatch(/\/meal-change sync/);
+    expect(md).toMatch(/not built yet/i);
     // R-N: every hold in the feature rides on an undocumented field, and the file must say so.
     expect(md).toContain('UNVERIFIED');
   });
 
   // The README describes what the mechanical layer guarantees, and the preview shows that list by
   // name. Spelling them differently there sends someone looking for a check that is not on screen.
-  test('names the three checks the preview shows, as the repair engine spells them', async () => {
+  test('names the four checks the preview shows, as the repair engine spells them', async () => {
     const md = await read('README.md');
     const labels = [...(await read('src/replan/repair.js')).matchAll(/^const LABEL_[A-Z_]+ = '([^']+)';$/gm)].map((m) => m[1]);
-    expect(labels).toHaveLength(3);
+    expect(labels).toHaveLength(4);
     for (const l of labels) expect(md).toContain(l);
   });
 

@@ -29,14 +29,15 @@ export function renderReplan(container, opts) {
   const holds = list(r.holds).filter((h) => h && typeof h === 'object');
   const checks = list(r.checks).filter((c) => c && typeof c === 'object');
   const problems = list(r.problems);
+  const warnings = list(r.warnings).filter((w) => typeof w === 'string' && w);
   const out = r.out && typeof r.out === 'object' ? r.out : null;
 
   // Each sentence is only said when it is true of this repair. A repair that cannot be applied changes
-  // nothing, so it states no outcome; "depend" needs an emptied night AND something besides the changed
-  // dinner on the move (a source week with two dinners on one night leaves `out` null).
+  // nothing, so it states no outcome; the shift sentence needs an emptied night AND something on the
+  // move (a source week with two dinners on one night leaves `out` null).
   let reason;
   if (!ok) reason = 'This plan cannot be applied, so nothing will change.';
-  else if (out && moves.length > 1) reason = 'Later nights depend on the dinner that did not happen, so they slide to stay after it.';
+  else if (out && moves.length) reason = 'That night\u2019s dinner did not happen, so every dinner from that night on moves to the next cooking night, in the same order.';
   else if (out) reason = 'That night\u2019s dinner did not happen, so it is taken off that night.';
   else reason = 'Only the changes below are proposed.';
 
@@ -77,7 +78,7 @@ export function renderReplan(container, opts) {
   // week's recipes, not about this proposal.
   const unfollowed = list(unresolved).filter((u) => u && typeof u === 'object');
   const unresolvedPanel = unfollowed.length
-    ? `<section class="banner banner-warn replan-unresolved" data-unresolved role="status"><h2>Chain lines the app could not follow</h2><p>So if a later dinner depends on one of these, this plan has not accounted for it. Check these nights by hand.</p><ul>${unfollowed.map((u) => `<li>${esc(u.title)} says it ${u.kind === 'remix' ? 'uses leftovers from an earlier night' : 'cooks double'}${u.line ? ` (\u201c${esc(u.line)}\u201d)` : ''}, but the app could not tell which night that means, so it was not followed.</li>`).join('')}</ul></section>`
+    ? `<section class="banner banner-warn replan-unresolved" data-unresolved role="status"><h2>Chain lines the app could not follow</h2><p>Dinners keep their order, so a dish that depends on one of these still comes after it, but the app could not check how many days its leftovers wait. Check these nights by hand.</p><ul>${unfollowed.map((u) => `<li>${esc(u.title)} says it ${u.kind === 'remix' ? 'uses leftovers from an earlier night' : 'cooks double'}${u.line ? ` (\u201c${esc(u.line)}\u201d)` : ''}, but the app could not tell which night that means, so it was not followed.</li>`).join('')}</ul></section>`
     : '';
 
   const approve = ok
@@ -86,8 +87,13 @@ export function renderReplan(container, opts) {
 
   // A repair that cannot be applied changes nothing, so it states no outcome at all: no changes, holds,
   // emptied night or groceries. Only the reason, the problems, the checks and discard remain.
+  // Reminders, not checks: the app cannot know when the meat was bought, so it only says what to look
+  // at. Part of the outcome, so a repair that cannot be applied says nothing about the fridge.
+  const reminders = warnings.length
+    ? `<section class="banner banner-warn replan-warnings" data-warnings role="status"><h2>Check the fridge</h2><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></section>`
+    : '';
   const outcome = ok
-    ? `<section class="replan-changes"><h2>Proposed changes</h2><ul class="replan-list">${changes}${held}</ul>${emptied}${!changes && !held && !out ? '<p class="replan-none">No dates would change.</p>' : ''}</section><section class="replan-groceries"><h2>Groceries</h2>${BUCKETS.map((b) => bucket(b, delta)).join('')}</section>`
+    ? `<section class="replan-changes"><h2>Proposed changes</h2><ul class="replan-list">${changes}${held}</ul>${emptied}${!changes && !held && !out ? '<p class="replan-none">No dates would change.</p>' : ''}</section>${reminders}<section class="replan-groceries"><h2>Groceries</h2>${BUCKETS.map((b) => bucket(b, delta)).join('')}</section>`
     : '';
 
   // Discard mirrors approve exactly: both are dead while a run is in flight. "Discard, change

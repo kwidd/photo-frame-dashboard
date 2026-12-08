@@ -58,24 +58,38 @@ re-dates what is already there.
 One dinner did not happen. This feature works out the mechanical consequence and, with
 the capability above turned on, applies it to the dates in `Meals`.
 
-**What it decides.** It reads the chain wording in the recipe text it already parses — a
-`Makes:` line for a dish cooked double, a `Uses leftovers from:` line for a remix — works
-out which later dinner each line points at, and follows those links onwards, not just one
-step. It then works out where each affected dish slides to, which other dinner that
-displaces, and which dinners end up with no night at all: nothing is ever dated outside the
-current Monday–Sunday week, so a dish that would have to slide past Sunday loses its night
-instead of landing in next week.
+**What it decides.** It follows the meal planner's own rule for "not cooking tonight",
+so that what the app does is exactly what a revision of the week's plan would say:
+
+- The skipped night becomes a night off.
+- Every dinner from that night on keeps its order and moves to the next night that has a
+  dinner. A night with no dinner is a night out, and is skipped over and left empty.
+- The last dinner, which no longer fits, loses its night. Nothing is ever dated outside the
+  current Monday–Sunday week.
+- Nights before the skipped one never change, and neither does a night already past.
+
+Any night from today to Sunday can be skipped, ahead of time as well as on the night.
+
+Because order never changes, a dish cooked double still comes before the meal that eats
+its leftovers. What a shift *can* do is make leftovers wait longer, so the app also reads
+the chain wording in the recipe text it already parses — a `Makes:` line for a dish cooked
+double, a `Uses leftovers from:` line for a remix — and refuses a change that would have
+leftovers eaten more than 4 days after they were cooked, or 2 for seafood. The preview
+shows the plan anyway, with the reason, so you can see why.
+
+**It reminds you about the fridge.** When a fresh cook of chicken, other poultry, mince or
+fish moves two or more nights later, the preview says to check whether it needs freezing
+tonight. The app cannot know when it was bought, so this is a reminder to look, not a
+claim that it is unsafe.
 
 **It says when it could not read a chain line.** Matching a line to a night is wording
 matching, and it can fail: a `Makes:` line naming a day with no dinner on it, or a dish
-whose title it cannot find. A line it cannot place is not a link it follows, so the dish
-that depends on it would not be slid — and *Every chain still has its source cooked first*
-would tick, because there is no link for it to check. The preview therefore names those
+whose title it cannot find. A line it cannot place is not a link it follows, so the app
+cannot check how long that dish's leftovers wait. The preview therefore names those
 dinners, says it could not tell which night the line means, and tells you to check them by
-hand. Do not read a preview with that notice on it as a complete account of the week's
-chains.
+hand.
 
-The preview names three checks, and says for each whether it held. They are headed
+The preview names four checks, and says for each whether it held. They are headed
 **Checked by the app**, and only checks the app worked out itself are listed there: if a
 plan ever arrives with checks of its own (the Worker's repair is a seam this app already
 has), they are shown separately under *Not checked by the app*.
@@ -85,15 +99,16 @@ has), they are shown separately under *Not checked by the app*.
 - *No night has two dinners*.
 - *No night already past was moved* — yesterday is not re-dated, and nothing is displaced
   onto it.
+- *Leftovers are eaten within their safe window* — 4 days after cooking, 2 for seafood.
 
 It also shows what the change means for the shopping: what is still needed, what was
 already bought and is now stranded, and what had not been bought yet and can wait for a
 later week.
 
 **What it does not decide.** It has no opinion about food. It does not choose a
-replacement dinner and does not add anything to the week: where a dish cannot be given a
-night, it says so and leaves that dish with no date rather than inventing one, and the
-night the skipped dish came from is simply left empty. It reads no variant or per-eater
+replacement dinner and does not add anything to the week: the dish that no longer fits is
+left with no date rather than given an invented one, and the skipped night is simply left
+empty. Swapping one dish for another stays with the planner on the Mac (`/meal-change`). It reads no variant or per-eater
 part of a recipe and makes no judgement about what anyone should eat. It is arithmetic on
 the week's dates, nothing more — the judgement stays with the person reading the preview,
 which is why approval is a separate, deliberate tap.
@@ -107,14 +122,22 @@ or anywhere else in this feature.
 
 **The report of a run stays on the screen** until you leave it with *Back to the week* —
 including across switching to another app and back, which is what step 2 below asks you to
-do. That report is the only record that the writes happened: nothing is retried and the
-planner is not told, so do not navigate away from it until you have read it.
+do. That report is the only record the app keeps that the writes happened: nothing is
+retried, so do not navigate away from it until you have read it.
 
-**The planner is not updated.** The week in `Meals` is produced by a separate planning
-system, and telling that system a night changed needs a Worker endpoint **that does not
-exist yet**. So after a successful change the app says, on screen, that the Todoist change
-stands but the planner has not been told, and next week's plan will not know about this.
-Until that endpoint is built, assume anything you repair here has to be mentioned to
+**The planner learns about it from the Mac, not from the app.** The week in `Meals` is
+produced by a separate planning system that keeps a plan file per week, and the app has no
+way to reach it: no endpoint for that exists. Instead the planner's `/meal-change sync`,
+run on the Mac, reads this week's dinners back out of Todoist, sees what the app changed,
+and writes it up as a revision of the week's plan — groceries, carry-over and all — which
+it previews and loads like any other revision. So after a successful change the app says,
+on screen, that the Todoist change stands and that running that sync records it. Until it
+runs, next week's plan does not know about the change; the weekly planning run checks for
+an unsynced change before it plans.
+
+**That sync is not built yet.** `/meal-change sync` and the weekly run's check live with the
+planner, outside this repository, and are the next piece of work after this one. Until they
+exist, nothing records an app change in the plan files: mention anything you change here to
 whoever runs the plan.
 
 **One path has never been run against the real Todoist API.** Taking a dish's night away
@@ -129,10 +152,11 @@ of the feature is unproven.
 **So the first real write is done deliberately, with the owner watching**, in this order,
 stopping at the first surprise:
 
-1. Approve a repair whose only change is one night losing its date.
+1. Approve a repair whose only change is one night losing its date (skip the last dinner
+   of the week).
 2. Confirm it in the Todoist app.
 3. Put the date back by hand.
-4. Then approve a two-night shuffle.
+4. Then approve a shift of two or more nights, and run `/meal-change sync` on the Mac.
 
 Every change to a dinner task with a plain due date is reversible by setting the date back
 by hand, which is the other reason this feature only ever touches dates. That promise is
