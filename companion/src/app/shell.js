@@ -469,14 +469,24 @@ export function mountShell(root, { onRoute = () => {}, cache = defaultCache, cre
   function drawMeal(week, id) {
     if (week && week.unavailable) { renderWeek(view, week); return; }
     const days = Array.isArray(week && week.days) ? week.days : [];
-    const all = days.flatMap((d) => d.meals);
-    const meal = all.find((m) => m.id === id);
+    // A dinner of next week opens too, once the week view shows it. It is looked up after this
+    // week's, with that week's own chain edges, and it is read-only: the repair works on this week.
+    const nextDays = week && week.next && Array.isArray(week.next.days) ? week.next.days : [];
+    let all = days.flatMap((d) => d.meals);
+    let edges = week.edges || [];
+    let meal = all.find((m) => m.id === id);
+    const upcoming = !meal;
+    if (upcoming) {
+      all = nextDays.flatMap((d) => d.meals);
+      edges = (week.next && week.next.edges) || [];
+      meal = all.find((m) => m.id === id);
+    }
     if (!meal) { showMissingMeal(); return; }
     const byId = new Map(all.map((m) => [m.id, m]));
-    const dependents = (week.edges || []).filter((e) => e.fromId === id).map((e) => byId.get(e.toId)).filter(Boolean);
+    const dependents = edges.filter((e) => e.fromId === id).map((e) => byId.get(e.toId)).filter(Boolean);
     const show = () => {
       if (!cooking.has(id)) {
-        renderReading(view, { meal, dependents, onStartCooking: () => { cooking.set(id, 0); show(); } });
+        renderReading(view, { meal, dependents, upcoming, onStartCooking: () => { cooking.set(id, 0); show(); } });
         return;
       }
       renderStep(view, {

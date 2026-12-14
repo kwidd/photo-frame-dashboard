@@ -397,9 +397,19 @@ describe('groceries for meals past the current week', () => {
     expect(later.textContent).toMatch(/Lemon cod bake/);
   });
 
-  test('that meal is still absent from the week view, which shows seven days', async () => {
+  test('that meal is not among this week\'s days, but its day follows them once next week is loaded', async () => {
     const s = setup({ client });
     await s.shell.go('week');
-    expect(s.root.textContent).not.toMatch(/Lemon cod bake/);
+    const thisWeek = [...s.root.querySelectorAll('.day:not([data-next])')];
+    expect(thisWeek).toHaveLength(7);
+    expect(thisWeek.map((d) => d.textContent).join(' ')).not.toMatch(/Lemon cod bake/);
+    expect(s.root.querySelector('[data-next] [data-meal="mFri"]').closest('.day').querySelector('h2').textContent).toBe('Friday Dec 11');
+  });
+
+  test('a next-week dinner opens for reading, with no way to replan it', async () => {
+    const s = setup({ client });
+    await s.shell.go('meal/mFri');
+    expect(s.root.querySelector('.meal-h').textContent).toMatch(/Lemon cod bake/);
+    expect(s.root.querySelector('[data-not-happening]')).toBeNull();
   });
 });
