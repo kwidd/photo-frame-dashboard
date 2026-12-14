@@ -70,7 +70,25 @@ function build(rawTasks, today, problems) {
   upcoming.sort((a, b) => a.date - b.date);
   // Chain edges stay a week-view feature: an arrow to a meal no day on screen shows has nowhere to
   // point, so upcoming meals are not given to chainEdges.
-  return { days, upcoming, edges: chainEdges(days.flatMap((d) => d.meals)) };
+  return { days, upcoming, edges: chainEdges(days.flatMap((d) => d.meals)), next: nextWeek(lastDay, upcoming) };
+}
+
+// Next Monday to Sunday, drawn read-only below this week once its plan is in Todoist: the plan
+// is loaded on Friday, and without this a cook opening the app at the weekend sees only the week
+// that is ending. Built from `upcoming`, so it costs no request. Its chain edges are its own: a
+// leftovers line points within the week it is drawn in. Nothing here can be replanned -- a repair
+// only ever re-dates a dinner of the current week.
+function nextWeek(lastDay, upcoming) {
+  const days = Array.from({ length: 7 }, (_, i) => ({
+    date: new Date(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate() + 1 + i),
+    meals: [],
+  }));
+  const slot = new Map(days.map((d) => [key(d.date), d]));
+  for (const m of upcoming) {
+    const day = slot.get(key(m.date));
+    if (day) day.meals.push(m);
+  }
+  return { days, edges: chainEdges(days.flatMap((d) => d.meals)) };
 }
 
 // `projects` is an already-resolved (or in-flight) findProjects lookup, so a caller that needs both

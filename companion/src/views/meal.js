@@ -30,10 +30,11 @@ function facts(r) {
   return parts.length ? `<p class="facts" data-facts>${parts.join(' · ')}</p>` : '';
 }
 
-export function renderReading(container, { meal, dependents = [], onStartCooking } = {}) {
+export function renderReading(container, { meal, dependents = [], onStartCooking, upcoming = false } = {}) {
   const recipe = (meal && meal.recipe) || { ok: false, raw: '' };
-  // Only a dinner can be re-planned, so only a dinner offers the way in; the repair works out whether it can be done.
-  const notHappening = meal && meal.id != null && meal.sectionName === DINNER_SECTION ? `<a class="not-happening" data-not-happening href="#replan/${encodeURIComponent(meal.id)}">This is not happening</a>` : '';
+  // Only a dinner of this week can be re-planned, so only one offers the way in; the repair works
+  // out whether it can be done. A dinner of next week is for reading ahead.
+  const notHappening = !upcoming && meal && meal.id != null && meal.sectionName === DINNER_SECTION ? `<a class="not-happening" data-not-happening href="#replan/${encodeURIComponent(meal.id)}">This is not happening</a>` : '';
   const head = `${BACK}<h1 class="meal-h">${esc(mealTitle(meal))}</h1>${notHappening}`;
 
   if (!recipe.ok) {

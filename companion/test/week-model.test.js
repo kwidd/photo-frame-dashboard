@@ -138,7 +138,8 @@ describe('meal sections', () => {
     const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-01') });
     const el = document.createElement('div');
     renderWeek(el, w);
-    expect(el.querySelectorAll('[data-meal]')).toHaveLength(6); // Mon 11-30 has none, Tue..Sun one each
+    expect(el.querySelectorAll('.day:not([data-next]) [data-meal]')).toHaveLength(6); // Mon 11-30 has none, Tue..Sun one each
+    expect(el.querySelectorAll('[data-next] [data-meal]')).toHaveLength(1); // Mon 12-07 is next week
     expect(el.textContent).not.toMatch(/Breakfast \d/);
   });
 
@@ -523,5 +524,59 @@ describe('upcoming meals past the week', () => {
     const offline = await loadWeek({ client: fakeClient(TASKS, { fail: new Error('offline') }), cache, today: TODAY });
     expect(offline.stale).toBe(true);
     expect(offline.upcoming.map((m) => m.id)).toContain('far');
+  });
+});
+
+describe('next week', () => {
+  const dinner = (id, date, extra = '') => ({ id, section_id: 'sd', content: id, description: makeRecipe(id, extra), due: { date } });
+
+  test('next Monday to Sunday is built from the meals after this Sunday', async () => {
+    const tasks = [dinner('this', '2026-12-05'), dinner('mon', '2026-12-07'), dinner('sun', '2026-12-13'), dinner('after', '2026-12-14')];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-06') });
+    expect(w.next.days).toHaveLength(7);
+    expect(w.next.days[0].date.getDate()).toBe(7);
+    expect(w.next.days[0].date.getDay()).toBe(1);
+    expect(w.next.days[0].meals.map((m) => m.id)).toEqual(['mon']);
+    expect(w.next.days[6].meals.map((m) => m.id)).toEqual(['sun']);
+    expect(w.next.days.flatMap((d) => d.meals).map((m) => m.id)).not.toContain('after');
+    expect(w.days.flatMap((d) => d.meals).map((m) => m.id)).toEqual(['this']);
+  });
+
+  test('next week keeps its own chain notes', async () => {
+    const tasks = [dinner('Roast', '2026-12-08', 'Makes: Pie'), dinner('Pie', '2026-12-10')];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-06') });
+    expect(w.edges).toEqual([]);
+    expect(w.next.edges.map((e) => [e.fromId, e.toId])).toEqual([['Roast', 'Pie']]);
+    const el = document.createElement('div');
+    renderWeek(el, w);
+    expect(el.querySelector('[data-next] [data-chain]').textContent).toMatch(/Pie on Thursday needs this/);
+  });
+
+  test('with no dinners next week, the view is this week alone', async () => {
+    const tasks = [dinner('this', '2026-12-05'), { id: 'br', section_id: 'sb', content: 'Toast', description: '', due: { date: '2026-12-08' } }];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-06') });
+    const el = document.createElement('div');
+    renderWeek(el, w);
+    expect(el.querySelector('[data-next]')).toBeNull();
+    expect(el.querySelectorAll('.day')).toHaveLength(7);
+  });
+
+  test('once next week has a dinner, its days continue the list after Sunday, with no heading between', async () => {
+    const tasks = [dinner('this', '2026-12-05'), dinner('mon', '2026-12-07')];
+    const w = await loadWeek({ client: fakeClient(tasks), cache: memCache(), today: D('2026-12-06') });
+    const el = document.createElement('div');
+    renderWeek(el, w);
+    const heads = [...el.querySelectorAll('.day h2')].map((h) => h.textContent);
+    expect(heads).toHaveLength(14);
+    expect(heads.slice(5, 9)).toEqual(['Saturday Dec 5', 'Sunday Dec 6', 'Monday Dec 7', 'Tuesday Dec 8']);
+    expect(heads[13]).toBe('Sunday Dec 13');
+    expect(el.querySelector('h1')).toBeNull();
+    expect(el.querySelector('[data-next] [data-meal="mon"] a').getAttribute('href')).toBe('#meal/mon');
+  });
+
+  test('a week cached before next week existed still renders', () => {
+    const el = document.createElement('div');
+    renderWeek(el, { days: [{ date: D('2026-12-05'), meals: [] }], edges: [], problems: [] });
+    expect(el.querySelector('[data-next]')).toBeNull();
   });
 });
